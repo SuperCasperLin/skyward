@@ -3687,12 +3687,12 @@ const MODIFIED: Text = ["修改说明", "修改說明", "Changes"];
 const NOTICE: Text = ["声明", "聲明", "Notice"];
 
 const MODIFIED_NOTE: Text = [
-    "本移植基于 Skyward 0.2.0，为小米 13 Pro（nuwa）修改。修改部分 Copyright (C) 2026 Lin Zixi。\n\n\
-改动：补充 nuwa 所需的 TEE 服务链，使 /data 可以解密；新增息屏显示；屏幕键盘支持双击锁定大写；新增熄屏后的锁屏（上滑解锁，可另设数字密码）。完整记录见项目仓库的 CHANGELOG 与 docs/PATCHES.md。",
-    "本移植基於 Skyward 0.2.0，為小米 13 Pro（nuwa）修改。修改部分 Copyright (C) 2026 Lin Zixi。\n\n\
-改動：補充 nuwa 所需的 TEE 服務鏈，使 /data 可以解密；新增息屏顯示；螢幕鍵盤支援雙擊鎖定大寫；新增熄屏後的鎖屏（上滑解鎖，可另設數字密碼）。完整記錄見專案倉庫的 CHANGELOG 與 docs/PATCHES.md。",
-    "This port is a modified version of Skyward 0.2.0 for the Xiaomi 13 Pro (nuwa). Modifications Copyright (C) 2026 Lin Zixi.\n\n\
-The changes: the TEE service chain nuwa needs for /data to decrypt, an always-on clock, caps lock on the on-screen keyboard, and a lock screen the panel takes when it goes off (a slide to open, or a code of its own). The full record is in the project's CHANGELOG and docs/PATCHES.md.",
+    "本移植基于 Skyward 0.2.0，为小米 9（cepheus）修改。修改部分 Copyright (C) 2026 Lin Zixi。\n\n\
+改动：适配小米 9 的启动镜像格式（bootimg v0-v1）与设备树表，支持非 A/B 设备；新增息屏显示；新增熄屏后的锁屏（上滑解锁，可另设数字密码）。完整记录见项目仓库的 CHANGELOG 与 docs/PATCHES.md。",
+    "本移植基於 Skyward 0.2.0，為小米 9（cepheus）修改。修改部分 Copyright (C) 2026 Lin Zixi。\n\n\
+改動：適配小米 9 的啟動鏡像格式（bootimg v0-v1）與裝置樹表，支援非 A/B 裝置；新增息屏顯示；新增熄屏後的鎖屏（上滑解鎖，可另設數字密碼）。完整記錄見專案倉庫的 CHANGELOG 與 docs/PATCHES.md。",
+    "This port is a modified version of Skyward 0.2.0 for the Xiaomi 9 (cepheus). Modifications Copyright (C) 2026 Lin Zixi.\n\n\
+The changes: the boot image format the Xiaomi 9 carries (header v0-v1 and its device tree table), support for phones without A/B slots, an always-on clock, and a lock screen the panel takes when it goes off (a slide to open, or a code of its own). The full record is in the project's CHANGELOG and docs/PATCHES.md.",
 ];
 
 /// Skyward's own licence.

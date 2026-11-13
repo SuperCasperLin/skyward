@@ -11,6 +11,43 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// The compression a ramdisk archive is carried in: the way Android boot
+/// images pack them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Codec {
+    /// LZ4 in the legacy framing, the kernel's initramfs unpacker's LZ4.
+    Lz4Legacy,
+    /// Gzip, what older devices' stock ramdisks are packed in.
+    Gzip,
+}
+
+impl Codec {
+    /// What `compressed` starts with.
+    pub fn of(compressed: &[u8]) -> Result<Codec> {
+        if compressed.starts_with(&LZ4_LEGACY_MAGIC.to_le_bytes()) {
+            Ok(Codec::Lz4Legacy)
+        } else if compressed.starts_with(&[0x1f, 0x8b]) {
+            Ok(Codec::Gzip)
+        } else {
+            bail!("the ramdisk starts with neither the LZ4 legacy magic nor the gzip one")
+        }
+    }
+
+    /// Pack `input` in this compression.
+    pub fn pack(&self, input: &[u8]) -> Result<Vec<u8>> {
+        match self {
+            Codec::Lz4Legacy => lz4_tool(input),
+            Codec::Gzip => {
+                let mut out = Vec::new();
+                flate2::write::GzEncoder::new(&mut out, flate2::Compression::best())
+                    .write_all(input)
+                    .context("gzip the ramdisk")?;
+                Ok(out)
+            }
+        }
+    }
+}
+
 /// One cpio entry with the metadata the kernel restores when it unpacks the
 /// archive into rootfs.
 #[derive(Clone)]
@@ -52,11 +89,19 @@ pub struct Ramdisk {
 }
 
 impl Ramdisk {
-    /// Unpack an LZ4 (legacy framing) compressed newc archive, as Android
-    /// boot images carry.
+    /// Unpack a compressed newc archive, as Android boot images carry:
+    /// LZ4 in the legacy framing, or gzip, as a stock ramdisk of an older
+    /// device is.
     pub fn decode(compressed: &[u8]) -> Result<Self> {
         let mut cpio = Vec::new();
-        lz4_flex::frame::FrameDecoder::new(compressed).read_to_end(&mut cpio).context("lz4 decode")?;
+        match Codec::of(compressed)? {
+            Codec::Lz4Legacy => {
+                lz4_flex::frame::FrameDecoder::new(compressed).read_to_end(&mut cpio).context("lz4 decode")?;
+            }
+            Codec::Gzip => {
+                flate2::read::GzDecoder::new(compressed).read_to_end(&mut cpio).context("gzip decode")?;
+            }
+        }
         let mut entries = Vec::new();
         let mut rest = Cursor::new(cpio.as_slice());
         loop {
@@ -87,7 +132,13 @@ impl Ramdisk {
     /// with the reference `lz4` tool in legacy framing (the kernel's initramfs
     /// unpacker reads no other LZ4 framing) at its highest compression.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        lz4_tool(&self.archive()?)
+        self.encode_with(Codec::Lz4Legacy)
+    }
+
+    /// Pack as a newc archive compressed in `codec`'s way, so a rebuilt
+    /// ramdisk comes out the compression the image's own ramdisk had.
+    pub fn encode_with(&self, codec: Codec) -> Result<Vec<u8>> {
+        codec.pack(&self.archive()?)
     }
 
     /// Pack as a newc archive, uncompressed.

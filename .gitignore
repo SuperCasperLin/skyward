@@ -14,3 +14,6 @@
 # Images are delivered as release assets, not in the tree.
 *.img
 *.img.sha256
+
+# Device collection data: first-hand dumps from the phone itself.
+/device-cepheus/

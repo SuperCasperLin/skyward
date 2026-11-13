@@ -1,0 +1,166 @@
+[device]
+codename = "cepheus"
+brand = "Xiaomi"
+model = "MI 9"
+# The Mi 9 is not an A/B phone: boot and recovery are single, the bootloader
+# takes no slot suffix, and the phone keeps no boot-control service.
+ab = false
+soc = { hans = "骁龙®855移动平台", hant = "Snapdragon® 855 行動平台", en = "Snapdragon® 855 Mobile Platform" }
+os_version_prop = "ro.mi.os.version.incremental"
+
+[display]
+# The panel's own mode, which the phone's wm reports: 1080 by 2340 at 440,
+# a Samsung FHD ea8076 panel, 6.39 inches across the diagonal.
+width = 1080
+height = 2340
+density = 440
+diagonal = 6.39
+
+[modules]
+# The phone keeps its kernel modules on the vendor partition alone; there
+# is no vendor_boot and no vendor_dlkm on it. The touchscreen's driver is
+# built into the kernel, so the recovery loads none itself.
+sources = ["vendor"]
+load = []
+
+# What /vendor/etc/init/vendor.xiaomi.hardware.touchfeature@1.0-service.rc
+# hands to the system user on boot: the touch layer's own device node and
+# the switch it reads the fingerprint sensor's press from. The driver's
+# other nodes the phone's kernel does not carry, /sys/class/touch/touch_dev
+# holds only p_sensor and palm_sensor beside the class's own files.
+[[owners]]
+user = "system"
+group = "system"
+mode = 0o664
+paths = [
+    "/dev/xiaomi-touch",
+    "/sys/class/touch/tp_dev/fod_status",
+]
+
+# ---- secure world: from the phone's own init scripts ----
+# Without these, /data stays encrypted: the key service is the only thing
+# that can use the keys the phone wrapped in hardware, and it will not hand
+# one out until the listeners, the credential check and the directory the
+# older kind of hardware service registers with are all up.
+
+# The secure world reaches back into Android through the listeners this
+# daemon registers; without them the key service cannot use any key. This
+# phone's vendor is an Android 11 build, and its daemon says it is ready
+# by the property the newer ones say it by as well.
+[[service]]
+path = "/vendor/bin/qseecomd"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_property = "vendor.sys.listeners.registered"
+user = "root"
+groups = ["root", "drmrpc"]
+
+# The directory the phone's hardware services of the older kind register
+# with. A recovery carries none of it, so it is the installed system's own
+# program, running against the installed system's own libraries. It says it
+# is up by the property the services themselves wait on.
+[[service]]
+path = "/mnt/system_ext/bin/hwservicemanager"
+libraries = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64"]
+ready_property = "hwservicemanager.ready"
+user = "system"
+groups = ["system", "readproc"]
+
+# The key service, which is the only thing that can use the keys the phone
+# wrapped in hardware. This phone is of the keymaster kind, version 4.1,
+# not the keymint kind the newer phones speak; it registers with the
+# hardware service directory hwservicemanager keeps.
+[[service]]
+path = "/vendor/bin/hw/android.hardware.keymaster@4.1-service-qti"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_hardware_service = "android.hardware.keymaster@4.1::IKeymasterDevice/default"
+user = "system"
+groups = ["system", "drmrpc"]
+
+# The credential service: it is what the secure world has check a screen
+# lock, and the only thing that can hand out the note the key service wants
+# before it will use a key a screen lock guards.
+[[service]]
+path = "/vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_hardware_service = "android.hardware.gatekeeper@1.0::IGatekeeper/default"
+user = "system"
+groups = ["system"]
+
+# The processor images the radio's drivers ask for are on the modem
+# partition, which the phone mounts at /vendor/firmware_mnt; the WLAN's
+# settings and address the vendor partition's firmware folder hands over by
+# links, the address to where its link points in persist.
+[firmware]
+partition = "modem"
+
+# The phone's own recovery's things this one does not use: the pictures of
+# its own UI, which this one draws itself, and the two libraries of the
+# recovery binary this one replaces. A 64 MiB recovery partition has no
+# room for them.
+[ramdisk]
+drop = [
+    "res/",
+    "system/lib64/librecovery_ui.so",
+    "system/lib64/librecovery_ui_ext.so",
+]
+
+[wlan]
+modules = ["qca_cld3_wlan"]
+firmware = [
+    { name = "wlan/qca_cld/WCNSS_qcom_cfg.ini", path = "/vendor/etc/wifi/WCNSS_qcom_cfg.ini" },
+    { name = "wlan/qca_cld/wlan_mac.bin", partition = "persist", path = "wlan/wlan_mac.bin" },
+]
+interface = "wlan0"
+supplicant = "/vendor/bin/hw/wpa_supplicant"
+libraries = ["/vendor/lib64", "/system/lib64"]
+# This phone's supplicant is of the hardware service kind, not the newer
+# kind the directory itself keeps.
+service = "android.hardware.wifi.supplicant@1.0::ISupplicant/default"
+probe = "http://connect.rom.miui.com/generate_204"
+
+# The update server the stock updater of the Chinese system asks.
+[update]
+server = "https://update.miui.com/updates/miotaV3.php"
+
+# The stock build the recovery is made on: the Chinese system's last
+# MIUI 12.5, whose full update package on the phone maker's own download
+# server holds the recovery partition the recovery is built on top of.
+# The vendor the phone runs beside is an Android 11 build of that same
+# MIUI, so the recovery's own base matches the phone's vendor generation.
+[stock]
+version = "V12.5.6.0.RFACNXM"
+package = "https://cdnorg.d.miui.com/V12.5.6.0.RFACNXM/miui_CEPHEUS_V12.5.6.0.RFACNXM_5d1239a6d1_11.0.zip"
+recovery = "1da6f685db7f4e3a5694ab63eb80a114d3d3941c8f1b44c650180209e3475d12"
+
+# The vibration motor is an AW8697 on an I2C bus, driven by the phone's own
+# vibratorfeature service in the running system; the recovery plays clicks
+# through the kernel's force-feedback events, which this phone's driver
+# makes, but the node that says the resonant frequency is not seen in the
+# The phone's motor is a QTI haptics input device (/dev/input/event1,
+# "qti-haptics"), which the vibration code does not speak yet: it reads a
+# sysfs resonance file, which this phone has none of. So the phone shakes
+# not, until the code learns the input device's way. The 13 Pro's section
+# below is what it will look like then.
+# [haptics]
+# resonance = "/sys/class/qcom-haptics/lra_frequency_hz"
+# strength = { lightest = 0.5, strongest = 1.0 }
+
+# The partitions a backup of the baseband and EFS takes: the baseband's
+# settings, with the IMEI, and the sensors' calibration. And what of the
+# data partition a backup leaves out because the secure world keeps it in
+# step with itself.
+[backup]
+efs = ["modemst1", "modemst2", "fsg", "fsc", "persist"]
+data_skipped = ["vendor/tzstorage", "vendor/qtee", "vendor/fingerprint", "vendor/fpc", "vendor/goodix"]
+
+# Where the phone's own programs keep logs in the data partition.
+[wipe]
+logs = [
+    "/data/miuilog",
+    "/data/vendor/diag",
+    "/data/vendor/log",
+    "/data/vendor/ramdump",
+    "/data/vendor/ssrdump",
+    "/data/vendor/tombstones",
+    "/data/vendor/wlan_logs",
+]

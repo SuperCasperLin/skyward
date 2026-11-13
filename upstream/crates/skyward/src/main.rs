@@ -750,7 +750,16 @@ fn recovery() -> Result<()> {
             // erasing them, which may take super with them, and undoing
             // shared blocks, which writes to the slot's own.
             if !matches!(request.work, bcb::Work::Fastboot | bcb::Work::WipeAb { .. } | bcb::Work::UnshareBlocks) {
-                prepare(&cfg, booted_slot()?)?;
+                // A phone without A/B slots has no slot to boot: its
+                // logical partitions, where its ROM keeps them, carry no
+                // suffixes to pick, so mapping them takes other means,
+                // which the recovery of such a phone does without — it
+                // stays usable, as it must when super cannot be mounted.
+                match skyward_vab::current_slot() {
+                    Ok(Some(slot)) => prepare(&cfg, slot)?,
+                    Ok(None) => skyward_sys::kmsg("the phone has no A/B slots: the slot's partitions stay unmapped")?,
+                    Err(e) => skyward_sys::kmsg(&format!("the booted slot could not be told: {e:#}"))?,
+                }
             }
             let root = Path::new("/");
             ui::run(&cfg, &root.join(ramdisk::FONT), &root.join(ramdisk::MONO), request, Screen::Home, None)

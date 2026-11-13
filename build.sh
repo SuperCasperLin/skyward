@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a Skyward recovery image for nuwa (Xiaomi 13 Pro).
+# Build a Skyward recovery image for cepheus (Xiaomi 9).
 #
 #   bash build.sh            # full: binaries + stock image + packed image
 #   bash build.sh binaries   # binaries only
@@ -18,7 +18,7 @@ export MSYS2_ARG_CONV_EXCL='*'
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SRC="$ROOT/upstream"
-DEV="nuwa"
+DEV="cepheus"
 STAGE="${1:-all}"
 
 # The repository's own version, which names the image it builds.

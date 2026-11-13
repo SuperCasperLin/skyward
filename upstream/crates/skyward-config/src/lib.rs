@@ -52,6 +52,12 @@ pub struct DeviceConfig {
     pub touch: Touch,
     #[serde(default)]
     pub partitions: Partitions,
+    /// Entries of the stock ramdisk to leave out of the recovery, because
+    /// the phone's own recovery carries things of its own UI that this
+    /// one does not use, and a small recovery partition has no room for
+    /// them. Each is a prefix of an archive path, such as `res/images/`.
+    #[serde(default)]
+    pub ramdisk: Ramdisk,
     /// Where the firmware the phone's drivers ask for is, on phones whose
     /// recovery leaves it out of their reach.
     #[serde(default)]
@@ -327,6 +333,16 @@ pub struct Partitions {
     /// them starts.
     #[serde(default)]
     pub mounted: Vec<String>,
+}
+
+/// What of the stock ramdisk a recovery leaves out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Ramdisk {
+    /// Prefixes of archive paths to leave out, such as `res/images/` for
+    /// the phone's own recovery UI's pictures, which this recovery does
+    /// not show.
+    #[serde(default)]
+    pub drop: Vec<String>,
 }
 
 /// A program from the phone's own partitions that the recovery keeps

@@ -148,32 +148,51 @@ const NORMAL_MAX: [(&str, &str); 3] = [
 /// Above it the panel runs in high brightness mode, which the stock system
 /// keeps for strong sunlight and its slider does not reach. The panel the
 /// display driver booted with gives that maximum in the device tree.
+///
+/// The trees of the older generations' panels give none of these things —
+/// no node after their panel's name, none of the properties — and their
+/// whole backlight range is their normal range, so such a panel falls back
+/// to it: the reason goes to the kernel log, for the screen still lights
+/// and the light still dims as the recovery asks.
 fn normal_max(max: u32) -> Result<u32> {
+    let note = |why: String| -> Result<u32> {
+        let _ = skyward_sys::kmsg(&format!("backlight: {why}; the whole range is the panel's normal range"));
+        Ok(max)
+    };
     let param = "/sys/module/msm_drm/parameters/dsi_display0";
-    let boot = fs::read_to_string(param).with_context(|| format!("read {param}"))?;
+    let Ok(boot) = fs::read_to_string(param) else {
+        return note(format!("read {param} failed"));
+    };
     // The panel's node, then its configuration after a colon, as in
     // "qcom,mdss_dsi_m1_42_02_0a_dsc_cmd:"; the driver takes no name
     // without the colon either.
-    let (name, _) = boot.trim().split_once(':').with_context(|| format!("{param} names no panel: {boot:?}"))?;
+    let Some((name, _)) = boot.trim().split_once(':') else {
+        return note(format!("{param} names no panel: {boot:?}"));
+    };
     let soc = Path::new("/proc/device-tree/soc");
-    let node = fs::read_dir(soc)
-        .with_context(|| format!("read {}", soc.display()))?
+    let Ok(entries) = fs::read_dir(soc) else {
+        return note(format!("read {}", soc.display()));
+    };
+    let paths = entries
         .map(|e| e.map(|e| e.path().join(name)))
-        .collect::<std::io::Result<Vec<_>>>()?
-        .into_iter()
-        .find(|p| p.is_dir())
-        .ok_or_else(|| anyhow!("panel {name} is not in the device tree"))?;
+        .collect::<std::io::Result<Vec<_>>>();
+    let Ok(paths) = paths else {
+        return note(format!("read {}", soc.display()));
+    };
+    let node = match paths.into_iter().find(|p| p.is_dir()) {
+        Some(node) => node,
+        None => return note(format!("panel {name} is not in the device tree")),
+    };
     let cell = |prop: &str| -> Result<u32> {
         let path = node.join(prop);
         let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
         let cell: [u8; 4] = bytes.as_slice().try_into().map_err(|_| anyhow!("{} is not one cell", path.display()))?;
         Ok(u32::from_be_bytes(cell))
     };
-    let (normal, full) = NORMAL_MAX
-        .iter()
-        .find(|(normal, _)| node.join(normal).exists())
-        .with_context(|| format!("panel {name} gives its normal maximum as none of {NORMAL_MAX:?}"))?;
-    let (normal, full) = (cell(normal)?, cell(full)?);
+    let Some(&(normal_prop, full_prop)) = NORMAL_MAX.iter().find(|(normal, _)| node.join(normal).exists()) else {
+        return note(format!("panel {name} gives its normal maximum as none of {NORMAL_MAX:?}"));
+    };
+    let (normal, full) = (cell(normal_prop)?, cell(full_prop)?);
     ensure!(normal > 0 && normal <= full, "panel {name}: normal maximum {normal} out of {full}");
     Ok((f64::from(max) * f64::from(normal) / f64::from(full)).round() as u32)
 }
