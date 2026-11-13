@@ -15,6 +15,11 @@ mod android {
 
     const GET_FREE: u32 = 0x4C82;
     const CONFIGURE: u32 = 0x4C0A;
+    /// What the kernels before CONFIGURE take instead: the file by itself,
+    /// then the offset and size and flags as the same fields in the same
+    /// shape as the configuration's.
+    const SET_FD: u32 = 0x4C00;
+    const SET_STATUS64: u32 = 0x4C04;
 
     /// The device only ever reads. It stays pointed at the file until the
     /// recovery ends, which is as long as anything mounted from it lasts.
@@ -69,7 +74,20 @@ mod android {
         config.info.size_limit = length;
         config.info.flags = READ_ONLY;
         if unsafe { libc::ioctl(device.as_raw_fd(), CONFIGURE as libc::Ioctl, &mut config) } < 0 {
-            return Err(std::io::Error::last_os_error()).with_context(|| format!("point {} at {}", path.display(), file.display()));
+            // The kernels of the older generations know no CONFIGURE; they
+            // take the file by SET_FD, and the offset, the size and the
+            // read-only flag by SET_STATUS64, whose fields are the same as
+            // the configuration's in the same order and shape.
+            let mut info: Info = unsafe { std::mem::zeroed() };
+            info.offset = offset;
+            info.size_limit = length;
+            info.flags = READ_ONLY;
+            if unsafe { libc::ioctl(device.as_raw_fd(), SET_FD as libc::Ioctl, backing.as_raw_fd()) } < 0 {
+                return Err(std::io::Error::last_os_error()).with_context(|| format!("point {} at {}", path.display(), file.display()));
+            }
+            if unsafe { libc::ioctl(device.as_raw_fd(), SET_STATUS64 as libc::Ioctl, &mut info) } < 0 {
+                return Err(std::io::Error::last_os_error()).with_context(|| format!("point {} at {}", path.display(), file.display()));
+            }
         }
         Ok(path)
     }

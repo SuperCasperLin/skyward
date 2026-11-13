@@ -920,9 +920,9 @@ fn read_folder(path: &Path) -> Result<Vec<FileRow>> {
 fn read_mounts(services: &[Service]) -> Result<Vec<skyward_ui::app::MountRow>> {
     use skyward_ui::app::MountRow;
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-    let shown = skyward_vab::mounted_partitions(slot)?;
+    let shown = skyward_vab::mounted_partitions(slot.suffix())?;
     let holders = skyward_block::mount::holders()?;
-    let props = skyward_info::installed_props(slot)?;
+    let props = skyward_info::installed_props(slot.suffix())?;
     let services: Vec<&Service> = services.iter().filter(|s| s.runs_on(&props)).collect();
     let mut rows = Vec::new();
     for base in skyward_vab::slot_bases(slot)? {
@@ -983,7 +983,7 @@ fn set_slot(slot: skyward_vab::Slot) -> Result<skyward_vab::BootSlots, String> {
 fn detach(services: Vec<Service>) -> Detach {
     Box::new(move || {
         let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-        let mounted = skyward_vab::mounted_partitions(slot)?;
+        let mounted = skyward_vab::mounted_partitions(slot.suffix())?;
         let busy = services::pin(&services, &mounted)?;
         skyward_vab::release_partitions(slot, &busy)
     })
@@ -1007,7 +1007,7 @@ fn wlan_worker(w: &Option<wlan::Worker>) -> Result<&wlan::Worker> {
 /// The installed system, as the update server is told of it.
 fn installed(cfg: &DeviceConfig, info: &skyward_info::DeviceInfo) -> Result<Installed> {
     let slot = info.slot.context("only an A/B phone is updated")?;
-    let props = skyward_info::installed_props(slot)?;
+    let props = skyward_info::installed_props(slot.suffix())?;
     let prop = |name: &str| props.get(name).cloned().with_context(|| format!("the installed system says no {name}"));
     Ok(Installed {
         device: prop("ro.product.mod_device")?,

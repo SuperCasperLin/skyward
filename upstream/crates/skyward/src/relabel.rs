@@ -43,7 +43,7 @@ impl std::error::Error for Unmounted {}
 /// be mounted, and the system's own are always there.
 pub fn rule_files(slot: Slot) -> Result<Vec<PathBuf>> {
     let bases = skyward_vab::slot_bases(slot)?;
-    let mounted: Vec<PathBuf> = skyward_vab::mounted_partitions(slot)?.into_iter().map(|m| m.mount_point).collect();
+    let mounted: Vec<PathBuf> = skyward_vab::mounted_partitions(slot.suffix())?.into_iter().map(|m| m.mount_point).collect();
     let mut found = Vec::new();
     for (base, file) in RULES {
         if !bases.iter().any(|b| b == base) {

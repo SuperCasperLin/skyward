@@ -189,8 +189,8 @@ impl SystemProps {
             return Ok(SystemProps::Running);
         }
         let props = match skyward_vab::current_slot()? {
-            Some(slot) => installed_props(slot)?,
-            None => HashMap::new(),
+            Some(slot) => installed_props(slot.suffix())?,
+            None => installed_props("")?,
         };
         Ok(SystemProps::Installed(props))
     }
@@ -216,11 +216,15 @@ const BOOT_PROPS: &str = "ro.boot.";
 /// passes before it reads any of these, and a file may import another named
 /// after them, as Xiaomi's odm imports what each hardware version sets; so
 /// they come first here too, the same in a recovery as in the system.
-pub fn installed_props(slot: Slot) -> Result<HashMap<String, String>> {
+pub fn installed_props(suffix: &str) -> Result<HashMap<String, String>> {
     let base = |m: &skyward_vab::Mounted| -> String {
-        m.partition.strip_suffix(slot.suffix()).expect("mounted partitions carry the slot suffix").to_string()
+        if suffix.is_empty() {
+            m.partition.clone()
+        } else {
+            m.partition.strip_suffix(suffix).expect("mounted partitions carry the slot suffix").to_string()
+        }
     };
-    let mut parts = skyward_vab::mounted_partitions(slot)?;
+    let mut parts = skyward_vab::mounted_partitions(suffix)?;
     parts.sort_by_key(|m| PROP_ORDER.iter().position(|b| *b == base(m)).unwrap_or(PROP_ORDER.len()));
     let mut props: HashMap<String, String> = skyward_sys::props(BOOT_PROPS).into_iter().collect();
     for m in &parts {

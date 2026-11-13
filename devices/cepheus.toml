@@ -49,7 +49,7 @@ paths = [
 # by the property the newer ones say it by as well.
 [[service]]
 path = "/vendor/bin/qseecomd"
-libraries = ["/system/lib64", "/vendor/lib64"]
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
 ready_property = "vendor.sys.listeners.registered"
 user = "root"
 groups = ["root", "drmrpc"]
@@ -61,7 +61,6 @@ groups = ["root", "drmrpc"]
 [[service]]
 path = "/mnt/system_ext/bin/hwservicemanager"
 libraries = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64"]
-ready_property = "hwservicemanager.ready"
 user = "system"
 groups = ["system", "readproc"]
 
@@ -71,7 +70,7 @@ groups = ["system", "readproc"]
 # hardware service directory hwservicemanager keeps.
 [[service]]
 path = "/vendor/bin/hw/android.hardware.keymaster@4.1-service-qti"
-libraries = ["/system/lib64", "/vendor/lib64"]
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
 ready_hardware_service = "android.hardware.keymaster@4.1::IKeymasterDevice/default"
 user = "system"
 groups = ["system", "drmrpc"]
@@ -81,7 +80,7 @@ groups = ["system", "drmrpc"]
 # before it will use a key a screen lock guards.
 [[service]]
 path = "/vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti"
-libraries = ["/system/lib64", "/vendor/lib64"]
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
 ready_hardware_service = "android.hardware.gatekeeper@1.0::IGatekeeper/default"
 user = "system"
 groups = ["system"]
@@ -92,6 +91,12 @@ groups = ["system"]
 # links, the address to where its link points in persist.
 [firmware]
 partition = "modem"
+
+# The ROM keeps its dynamic partitions in the partition its own table
+# names system, not super, and their logical partitions carry no suffix,
+# for the phone has no A/B slots.
+[partitions]
+super_device = "system"
 
 # The phone's own recovery's things this one does not use: the pictures of
 # its own UI, which this one draws itself, and the two libraries of the

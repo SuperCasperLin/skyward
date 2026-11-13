@@ -277,7 +277,7 @@ fn main() -> Result<()> {
         Cmd::Umount => skyward_vab::unmount_partitions(booted_slot()?),
         #[cfg(target_os = "android")]
         Cmd::Services { config } => {
-            let props = skyward_info::installed_props(booted_slot()?)?;
+            let props = skyward_info::installed_props(booted_slot()?.suffix())?;
             let mut services = DeviceConfig::load(&config)?.services;
             services.retain(|s| s.runs_on(&props));
             services::start(&services, secure::libraries()?.as_deref())?;
@@ -488,10 +488,10 @@ fn load_modules(cfg: &DeviceConfig, names: &[String]) -> Result<Vec<PathBuf>> {
 /// driver and the touch processing. Of the programs the configuration
 /// names, only those this phone's build of the hardware runs are started.
 #[cfg(target_os = "android")]
-fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<()> {
+fn bring_up(cfg: &DeviceConfig, slot: Option<skyward_vab::Slot>) -> Result<()> {
     let nodes = skyward_sys::ueventd::apply()?;
     skyward_sys::kmsg(&format!("{nodes} device nodes given the owner their phone describes"))?;
-    let props = skyward_info::installed_props(slot)?;
+    let props = skyward_info::installed_props(slot.map(|s| s.suffix()).unwrap_or(""))?;
     adopt_installed_version(&props)?;
     // Without logd the phone's own programs still run, and only what they
     // log is lost, so why it did not start goes to the kernel log.
@@ -504,7 +504,13 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<()> {
     // The drivers ask for their firmware by name, and the kernel looks only
     // in folders of its own unless told to pass on what it does not find
     // there to ueventd, which looks in the recovery's firmware folders.
-    std::fs::write(FIRMWARE_FALLBACK, "1").with_context(|| format!("write 1 to {FIRMWARE_FALLBACK}"))?;
+    // The kernel of the newer generations keeps its own firmware search
+    // paths, the phone's own firmware folders among them, and knows no
+    // such switch; the drivers ask for their images and the kernel finds
+    // them where they are.
+    if let Err(e) = std::fs::write(FIRMWARE_FALLBACK, "1") {
+        skyward_sys::kmsg(&format!("the kernel takes its firmware without the fallback: {e:#}"))?;
+    }
     if let Some(firmware) = &cfg.firmware {
         mount_firmware(&firmware.partition)?;
     }
@@ -679,6 +685,20 @@ fn adopt_installed_version(props: &std::collections::HashMap<String, String>) ->
 fn recovery() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let run = || -> Result<()> {
+        // The phone's own init makes /dev/block/by-name by hand, as a
+        // folder of links into what the kernel's own table has already
+        // made at bootdevice/by-name; the newer generations' init does
+        // not, so the recovery links the one to the other where the
+        // folder is missing, for everything it opens by name — the
+        // command block among them — opens it through here.
+        let by_name = Path::new(skyward_block::BY_NAME);
+        if std::fs::symlink_metadata(by_name).is_err() {
+            let table = Path::new("/dev/block/bootdevice/by-name");
+            if std::fs::symlink_metadata(table).is_ok() {
+                std::os::unix::fs::symlink(table, by_name).with_context(|| format!("link {} to {}", by_name.display(), table.display()))?;
+                skyward_sys::kmsg("the phone's own by-name table linked from bootdevice")?;
+            }
+        }
         // Open to the programs the recovery runs as other users, the
         // supplicant among them, whatever the umask.
         std::fs::create_dir_all(skyward_sys::RUN).with_context(|| format!("make {}", skyward_sys::RUN))?;
@@ -751,13 +771,11 @@ fn recovery() -> Result<()> {
             // shared blocks, which writes to the slot's own.
             if !matches!(request.work, bcb::Work::Fastboot | bcb::Work::WipeAb { .. } | bcb::Work::UnshareBlocks) {
                 // A phone without A/B slots has no slot to boot: its
-                // logical partitions, where its ROM keeps them, carry no
-                // suffixes to pick, so mapping them takes other means,
-                // which the recovery of such a phone does without — it
-                // stays usable, as it must when super cannot be mounted.
+                // logical partitions carry no suffixes to pick, and the
+                // device its configuration names holds their super.
                 match skyward_vab::current_slot() {
                     Ok(Some(slot)) => prepare(&cfg, slot)?,
-                    Ok(None) => skyward_sys::kmsg("the phone has no A/B slots: the slot's partitions stay unmapped")?,
+                    Ok(None) => prepare_without_slots(&cfg)?,
                     Err(e) => skyward_sys::kmsg(&format!("the booted slot could not be told: {e:#}"))?,
                 }
             }
@@ -779,7 +797,30 @@ fn recovery() -> Result<()> {
 /// after it is wiped, so the reason goes to the kernel log instead.
 #[cfg(target_os = "android")]
 fn prepare(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<()> {
-    match skyward_vab::mount_partitions(slot) {
+    prepared(cfg, Some(slot), skyward_vab::mount_partitions(slot))
+}
+
+/// The same for a phone without A/B slots: its dynamic partitions carry no
+/// suffixes and its metadata sits in slot 0 of the device the
+/// configuration names as super, and its update engine writes no
+/// snapshots to read through.
+#[cfg(target_os = "android")]
+fn prepare_without_slots(cfg: &DeviceConfig) -> Result<()> {
+    let super_dev = cfg
+        .partitions
+        .super_device
+        .as_deref()
+        .map(skyward_vab::by_name)
+        .unwrap_or_else(|| skyward_vab::by_name("super"));
+    prepared(cfg, None, skyward_vab::mount_dynamic(&super_dev, None))
+}
+
+/// What the two preparations do with what mapping gave: say what mounted
+/// to the kernel log, and bring up what runs from it. A failure to mount
+/// leaves the recovery usable, as it must be when super cannot be read.
+#[cfg(target_os = "android")]
+fn prepared(cfg: &DeviceConfig, slot: Option<skyward_vab::Slot>, mounted: Result<skyward_vab::Mounts>) -> Result<()> {
+    match mounted {
         Ok(mounts) => {
             for d in &mounts.damaged {
                 skyward_sys::kmsg(&format!("super: {d}"))?;

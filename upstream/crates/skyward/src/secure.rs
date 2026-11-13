@@ -105,16 +105,33 @@ pub fn prepare_hardware_directory(wanted: &[String]) -> Result<()> {
     }
     std::os::unix::fs::symlink(&from, loader).with_context(|| format!("point {} at {}", loader.display(), from.display()))?;
     let driver = Path::new(HARDWARE_DRIVER);
-    if !driver.exists() {
-        std::os::unix::fs::symlink(HARDWARE_DRIVER_NODE, driver)
-            .with_context(|| format!("point {HARDWARE_DRIVER} at {HARDWARE_DRIVER_NODE}"))?;
+    // The node the link waits for lives in the phone's own filesystem of
+    // binders, which the init of the older generations does not mount,
+    // though it makes the link ahead of it; the newer generations' init
+    // mounts it and no link follows. Mount it where it is missing, and
+    // the kernel fills it with the drivers at once.
+    if !Path::new(HARDWARE_DRIVER_NODE).exists()
+        && !skyward_block::mount::is_mount_point(Path::new("/dev/binderfs"))?
+    {
+        fs::create_dir_all("/dev/binderfs").with_context(|| "make /dev/binderfs")?;
+        if let Err(e) = skyward_block::mount::mount(Path::new("binder"), Path::new("/dev/binderfs"), "binder", &[]) {
+            skyward_sys::kmsg(&format!("the phone's own binders not opened: {e:#}"))?;
+        }
     }
-    // The system's own init opens the driver to every program, as it does
-    // /dev/binder; a recovery's, which uses none of it, leaves it root's
-    // alone, and the directory and the services that register with it run
-    // as the users their init scripts name.
-    fs::set_permissions(driver, std::os::unix::fs::PermissionsExt::from_mode(0o666))
-        .with_context(|| format!("open {HARDWARE_DRIVER} to every program"))?;
+    // The system's own init points /dev/binder, /dev/hwbinder and
+    // /dev/vndbinder at the nodes the filesystem of binders makes, and
+    // opens them to every program, as its services open them by those
+    // names; a recovery's init makes none of these, so the recovery
+    // points and opens them itself.
+    for name in ["binder", "hwbinder", "vndbinder"] {
+        let node = Path::new("/dev/binderfs").join(name);
+        let at = Path::new("/dev").join(name);
+        if !at.exists() {
+            std::os::unix::fs::symlink(&node, &at).with_context(|| format!("point {} at {}", at.display(), node.display()))?;
+        }
+        fs::set_permissions(&node, std::os::unix::fs::PermissionsExt::from_mode(0o666))
+            .with_context(|| format!("open {} to every program", node.display()))?;
+    }
     let from = Path::new(SERVICE_LABELS);
     let into = Path::new(RECOVERY_LABELS).join(from.file_name().expect("a named file"));
     fs::create_dir_all(RECOVERY_LABELS).with_context(|| format!("make {RECOVERY_LABELS}"))?;
@@ -124,7 +141,10 @@ pub fn prepare_hardware_directory(wanted: &[String]) -> Result<()> {
     fs::set_permissions(RECOVERY_LABELS, std::os::unix::fs::PermissionsExt::from_mode(0o755))
         .with_context(|| format!("open {RECOVERY_LABELS} to every user"))?;
     fs::copy(from, &into).with_context(|| format!("copy {} to {}", from.display(), into.display()))?;
-    fs::write(RECOVERY_MANIFEST, describe_hardware(wanted)?).with_context(|| format!("write {RECOVERY_MANIFEST}"))?;
+    let manifest = Path::new(RECOVERY_MANIFEST);
+    fs::create_dir_all(manifest.parent().expect("the manifest has a folder"))
+        .with_context(|| format!("make {}", manifest.parent().unwrap().display()))?;
+    fs::write(manifest, describe_hardware(wanted)?).with_context(|| format!("write {RECOVERY_MANIFEST}"))?;
     fs::set_permissions(RECOVERY_MANIFEST, std::os::unix::fs::PermissionsExt::from_mode(0o644))
         .with_context(|| format!("let every user read {RECOVERY_MANIFEST}"))?;
     // The directory turns itself off when it cannot find its own

@@ -333,6 +333,11 @@ pub struct Partitions {
     /// them starts.
     #[serde(default)]
     pub mounted: Vec<String>,
+    /// The device that holds super, by its name in the phone's own table,
+    /// on a phone whose ROM keeps dynamic partitions in a partition of
+    /// another name; `super` where it names none.
+    #[serde(default)]
+    pub super_device: Option<String>,
 }
 
 /// What of the stock ramdisk a recovery leaves out.

@@ -1,9 +1,14 @@
-# Skyward for Xiaomi 13 Pro（nuwa）
+# Skyward for Xiaomi 13 Pro（nuwa）& Xiaomi 9（cepheus）
 
 [English](#english) | 简体中文
 
-基于 [kirklin/skyward](https://github.com/kirklin/skyward) 的第三方移植，让这台机器的
-recovery 变成**原生支持 data 解密**的 Skyward。
+基于 [kirklin/skyward](https://github.com/kirklin/skyward) 的第三方移植，让这些机器的
+recovery 变成**原生支持 data 解密**的 Skyward。两个机型各走一条分支，版本号互不影响：
+
+| 机型 | 分支 | 当前版本 | 状态 |
+|---|---|---|---|
+| 小米 13 Pro（`nuwa`） | `master` | `SW-v0.2.0-nuwa-v0.2.4` | **完整可用**：解密 / Wi-Fi / 备份 / AOD / 锁屏全验证 |
+| 小米 9（`cepheus`） | `cepheus` | `SW-v0.2.0-cepheus-v0.1.0`（工程中） | 首个能启动版本：UI / 触摸 / AOD / 锁屏 ✓，TEE 服务链已拉起，解密开发中 |
 
 <p>
   <img src="docs/images/decrypt-dark.png" width="24%" alt="解密 data">
@@ -39,7 +44,8 @@ recovery 镜像当底座**——保留原厂的 init、adbd、SELinux 策略和�
 好处是显示、触摸、存储这些容易出问题的底层全部沿用原厂实现，稳定性和原厂 recovery 一致；
 代价是功能边界受原厂底座能力约束（例如能否解密 data，取决于有没有把厂商的 TEE 服务链拉起来）。
 
-本仓库做的是**移植**：为 `nuwa` 补齐配置、把 TEE 服务链拉起来、并补上几个上游没有的小功能。
+本仓库做的是**移植**：为每个机型补齐配置、把 TEE 服务链拉起来、并补上几个上游没有的小功能。
+nuwa 的改动清单见下；cepheus 的见 [小米 9（cepheus）](#小米-9cepheus) 一节。
 
 ## 本移植相对上游做了什么
 
@@ -60,6 +66,31 @@ recovery 镜像当底座**——保留原厂的 init、adbd、SELinux 策略和�
 
 上游 `nuwa.toml` 本来就有，但**只有 3 个服务、没有 TEE 链**，所以官方发布的 nuwa 包
 能启动、能 Wi-Fi、能备份，但 `/data` 挂不上，也就解不了密。
+
+## 小米 9（cepheus）
+
+cepheus 分支（自 master 的 nuwa v0.2.4 定版切出，UI 层零丢失——AOD、锁屏、磨砂、大写锁定
+全部继承）。它和 nuwa 是**两代完全不同的机型**，移植难点也不一样：
+
+| 难点 | 解法 |
+|---|---|
+| recovery 分区只有 **64 MiB**（nuwa 是 100 MiB），塞不下 | 打包器新增 `[ramdisk] drop`（裁掉原厂 UI 资源 490 个文件）；MiSans 字体子集化（19.6 MB → 4.3 MB，繁体 + GB2312 + 空格全覆盖） |
+| 老式镜像格式（header **v0–v1** + qcdt 设备树表），上游只认 v3/v4 | 打包器全世代支持：qcdt 保持**原始绝对位置**（abl 按它定位设备树），重建镜像覆盖到 stock 原字节上，stock 的 vbmeta/footer 原样保留 |
+| **non-A/B** 设备，无 boot-control HAL | `mount_dynamic`：无后缀逻辑分区 + LP 元数据槽 0；super 藏在物理 `system` 分区（配置 `super_device`） |
+| ROM 动态分区是 **erofs**，官方 V12.5.6 recovery 内核（4.14.180）不支持 | 换 **ROM 自带的 XTurbo 内核**（4.14.357，自带 DTB）：kernel 区尺寸缩水 + 零填充，几何不动，abl 照单全收 |
+| TEE 链是 keymaster **4.1 HIDL**（nuwa 是 keymint AIDL） | 4.1 HIDL 客户端开发中 |
+
+**已验证**（真机，2026-11-13，镜像 sha256 `ced66a3e…` 起各版）：启动、显示、触摸、AOD、锁屏、
+重启、三语显示、规格页、文件管理器、许可页。
+
+**工程进行中**（2026-11-14 起的日志）：
+
+- ROM 的全部动态分区（system/vendor/product/odm/system_ext）已在 recovery 内以 **erofs 挂载**；
+- **qseecomd 存活，10 个 TEE 监听线程 = keymaster TA 已加载进安全世界**；
+- hwservicemanager 运行中；keymaster@4.1 HAL 已拉起、已连 QSEE，注册环节调试中；
+- 为此做的通用修复：loop 设备旧内核 ioctl 回退（4.14 无 LOOP_CONFIGURE）、binderfs 自动
+  挂载与三节点链接、`/dev/block/by-name` 缺失时链到 `bootdevice/by-name`、固件回退开关
+  非致命化、无 A/B 时的优雅降级。
 
 ## 实测情况
 
@@ -110,7 +141,9 @@ fastboot reboot recovery
 
 ## 版本命名
 
-`SW-v<上游版本>-nuwa-v<本移植版本>`，例如：
+`SW-v<上游版本>-<机型>-v<本移植版本>`——每个机型一条计数线，互不影响。
+
+nuwa（`master` 分支）：
 
 - `SW-v0.2.0-nuwa-v0.1.0` —— 第一版：打通 TEE 链，data 可解密
 - `SW-v0.2.0-nuwa-v0.2.0` —— 第二版：加 AOD、大写锁定、版本号
@@ -118,6 +151,11 @@ fastboot reboot recovery
 - `SW-v0.2.0-nuwa-v0.2.2` —— 第四版：加锁屏（上滑解锁 / 数字密码）
 - `SW-v0.2.0-nuwa-v0.2.3` —— 第五版：磨砂背景跟着会动的页面每 250 ms 低频刷新
 - `SW-v0.2.0-nuwa-v0.2.4` —— 第六版：60 fps 实时磨砂背景，修开机与电源键的锁屏状态
+
+cepheus（`cepheus` 分支）：
+
+- `SW-v0.2.0-cepheus-v0.1.0` —— 第一版：打包器支持 v0–v1 + qcdt 几何保留，64 MiB 分区适配
+  （字体子集化），首个能启动、UI 完整可用的版本；解密在后续版本开发中。
 
 上游发新版后重新定基，编号随之变成 `SW-v0.3.0-nuwa-v0.1.0` 这样的形式，一眼能看出
 基于哪个上游、自己改到第几轮。
@@ -150,7 +188,13 @@ About 页的署名也按同样的顺序排列：`© 2026 Kirk Lin` 在上，`© 
 ## English
 
 A third-party port of [kirklin/skyward](https://github.com/kirklin/skyward) for the
-Xiaomi 13 Pro (`nuwa`), version `SW-v0.2.0-nuwa-v0.2.1`.
+Xiaomi 13 Pro (`nuwa`) and the Xiaomi 9 (`cepheus`), one branch per device: `master`
+carries nuwa at `SW-v0.2.0-nuwa-v0.2.4` (decryption, Wi-Fi, backups, an always-on clock
+and a lock screen, all verified on hardware), `cepheus` carries the Mi 9 line, whose
+first bootable build `SW-v0.2.0-cepheus-v0.1.0` adapts the packer to the older boot
+image generations (header v0–v1 and the device tree table the bootloader reads in
+place), fits a 64 MiB recovery partition and runs without A/B slots; data decryption
+for it is in the works.
 
 Skyward reuses the stock recovery image as a substrate — keeping its init, adbd, SELinux
 policy and vendor `.so` files — and replaces only `system/bin/recovery` with a Rust program

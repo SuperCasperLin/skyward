@@ -1,7 +1,37 @@
 # 更新日志
 
-本项目的版本号为 `SW-v<上游基线>-nuwa-v<本移植版本>`。格式参考
+本项目的版本号为 `SW-v<上游基线>-<机型>-v<本移植版本>`，每个机型一条计数线。格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
+
+## [SW-v0.2.0-cepheus-v0.1.0] — 2026-11-14
+
+小米 9（cepheus）分支的第一个能启动版本。cepheus 与 nuwa 是两代完全不同的机型：
+64 MiB recovery 分区、老式镜像格式（header v0–v1 + qcdt）、non-A/B、erofs 动态分区、
+keymaster 4.1 HIDL。本版打包器全世代支持，UI 完整可用；data 解密在后续版本开发中。
+
+### 新增
+
+- **打包器支持镜像的 older 世代**（`skyward-bootimg`）：header v0–v2 全系解析与回写，
+  扩展 cmdline 布局的 recovery_dtbo（qcdt 设备树表）按**原始绝对位置**保留（零件区零填充，
+  零件变大才顺延）；ramdisk 以原压缩格式重建（gzip / LZ4 legacy 自动识别）。
+- **stock 几何保留的打包方式**（`skyward-pack recovery`）：v0–v2 机型把重建内容覆盖到
+  stock 原字节上，stock 的 vbmeta/footer/qcdt 原样保留——这同时解决了 abl 对未签名
+  vbmeta 与 qcdt 位置的拒绝。
+- **`[ramdisk] drop` 配置**：按前缀剔除 stock ramdisk 里的条目（cepheus 裁掉原厂 UI 资源
+  490 个文件与两个 librecovery_ui 库，省 10.9 MB）。
+- **`--partition-size` 兑底**：stock 无 AVB footer 时手工指定分区大小。
+- **non-A/B 支持**（`skyward-vab::mount_dynamic`）：无后缀逻辑分区 + LP 元数据槽 0 +
+  配置 `[partitions] super_device`（cepheus 的 super 藏在物理 `system` 分区）；运行时无槽位
+  优雅降级，`installed_props` 按后缀参数化。
+- **运行时适配**：`/dev/block/by-name` 缺失时链到 `bootdevice/by-name`；binderfs 自动挂载与
+  binder/hwbinder/vndbinder 三节点链接；loop 设备对 4.14 内核的 SET_FD+SET_STATUS64 回退；
+  固件回退开关非致命化；面板无 HBM 属性时全范围背光回退；字体子集（三语 UI 文案 +
+  GB2312 + 空格，19.6 MB → 4.3 MB）。
+
+### 实测
+
+启动、显示、触摸、AOD、锁屏、重启、三语显示、规格页、文件管理器、许可页——全部在真机
+通过。数据解密在后续版本开发中（qseecomd 存活、TEE 监听线程就位）。
 
 ## [SW-v0.2.0-nuwa-v0.2.4] — 2026-11-11
 

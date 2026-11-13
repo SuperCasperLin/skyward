@@ -37,7 +37,12 @@ pub fn mount_point(base: &str) -> PathBuf {
 }
 
 fn super_device() -> PathBuf {
-    Path::new(BY_NAME).join("super")
+    by_name("super")
+}
+
+/// A partition's device, by the name the phone's own table gives it.
+pub fn by_name(name: &str) -> PathBuf {
+    Path::new(BY_NAME).join(name)
 }
 
 /// The device numbers of super and its extra block devices, in the order
@@ -68,9 +73,9 @@ fn bytes(p: &Partition) -> u64 {
 
 /// Map partition `p` from super read-only with device-mapper and mount it
 /// over its point. A device that does not mount is removed again.
-fn map_and_mount(p: &Partition, devices: &[(u32, u32)], slot: Slot) -> Result<Mounted> {
+fn map_and_mount(p: &Partition, devices: &[(u32, u32)], suffix: &str) -> Result<Mounted> {
     let device = dm::create(&p.name, &targets(p, devices), true)?;
-    let mount_point = mount_point(base(p, slot));
+    let mount_point = mount_point(base(p, suffix));
     let mounted = (|| -> Result<String> {
         fs::create_dir_all(&mount_point).with_context(|| format!("create {}", mount_point.display()))?;
         Ok(mount::mount_ro_over(&device, &mount_point).with_context(|| format!("mount {}", p.name))?.to_string())
@@ -85,16 +90,25 @@ fn map_and_mount(p: &Partition, devices: &[(u32, u32)], slot: Slot) -> Result<Mo
 }
 
 /// The slot's partitions that hold data. Copy-on-write partitions such as
-/// odm_b-cow end in -cow and stay out.
-fn slot_partitions(md: &Metadata, slot: Slot) -> Vec<&Partition> {
+/// odm_b-cow end in -cow and stay out. A phone without A/B slots keeps
+/// its logical partitions under no suffix at all, and its update engine
+/// writes no `-cow` halves, so an empty suffix takes them all.
+fn slot_partitions<'a>(md: &'a Metadata, suffix: &str) -> Vec<&'a Partition> {
     md.partitions
         .iter()
-        .filter(|p| p.name.ends_with(slot.suffix()) && !p.extents.is_empty() && p.attributes & ATTR_DISABLED == 0)
+        .filter(|p| {
+            let of_the_slot = if suffix.is_empty() { !p.name.ends_with("-cow") } else { p.name.ends_with(suffix) };
+            of_the_slot && !p.extents.is_empty() && p.attributes & ATTR_DISABLED == 0
+        })
         .collect()
 }
 
-fn base(p: &Partition, slot: Slot) -> &str {
-    &p.name[..p.name.len() - slot.suffix().len()]
+fn base<'a>(p: &'a Partition, suffix: &str) -> &'a str {
+    if suffix.is_empty() {
+        &p.name[..]
+    } else {
+        &p.name[..p.name.len() - suffix.len()]
+    }
 }
 
 /// Partitions are mapped only while no update snapshot is outstanding,
@@ -112,29 +126,40 @@ fn ensure_no_snapshot() -> Result<()> {
 /// merge is under way. A partition an earlier run of the recovery service
 /// mounted, and that still shows, is taken as it is.
 pub fn mount_partitions(slot: Slot) -> Result<Mounts> {
+    mount_dynamic(&super_device(), Some(slot))
+}
+
+/// Map and mount the dynamic partitions of a phone whose super carries a
+/// name of its own, `slot` being `None` on one without A/B slots: its
+/// logical partitions carry no suffix, and its metadata sits in slot 0.
+/// Everything else the slot's mapping reads stands; see
+/// [`mount_partitions`].
+pub fn mount_dynamic(super_dev: &Path, slot: Option<Slot>) -> Result<Mounts> {
+    let suffix = slot.map(|s| s.suffix()).unwrap_or("");
+    let metadata_slot = slot.map(|s| s.number()).unwrap_or(0);
     let metadata = Path::new(METADATA);
     if !mount::is_mount_point(metadata)? {
+        fs::create_dir_all(metadata).with_context(|| format!("create {}", metadata.display()))?;
         mount::mount_ro(&Path::new(BY_NAME).join("metadata"), metadata)?;
     }
-    let super_dev = super_device();
-    let md = skyward_lp::read(&super_dev, slot.number())?;
-    let devices = block_devices(&md, &super_dev)?;
+    let md = skyward_lp::read(super_dev, metadata_slot)?;
+    let devices = block_devices(&md, super_dev)?;
     let snaps = Snapshots::lock(true)?;
-    let through = match &snaps {
-        Some(s) if s.needed(slot)? => Some(s),
+    let through = match (slot, snaps.as_ref()) {
+        (Some(s), Some(snaps)) if snaps.needed(s)? => Some(snaps),
         _ => None,
     };
 
-    let shown = mounted_partitions(slot)?;
+    let shown = mounted_partitions(suffix)?;
     let mut mounts = Mounts { partitions: Vec::new(), damaged: md.damaged.clone() };
-    for p in slot_partitions(&md, slot) {
+    for p in slot_partitions(&md, suffix) {
         if let Some(m) = shown.iter().find(|m| m.partition == p.name) {
             mounts.partitions.push(m.clone());
             continue;
         }
         let mounted = match through.map(|s| Ok::<_, anyhow::Error>((s, s.live(p)?))).transpose()? {
-            Some((s, Some(status))) => mount_snapshot(s, &md, &devices, p, &status, slot)?,
-            _ => map_and_mount(p, &devices, slot)?,
+            Some((s, Some(status))) => mount_snapshot(s, &md, &devices, p, &status, slot.expect("a snapshot reads through on A/B"))?,
+            _ => map_and_mount(p, &devices, suffix)?,
         };
         mounts.partitions.push(mounted);
     }
@@ -161,7 +186,7 @@ pub fn snapshots_mapped(slot: Slot) -> Result<bool> {
         return Ok(false);
     }
     let mut any = false;
-    for p in slot_partitions(&md, slot) {
+    for p in slot_partitions(&md, slot.suffix()) {
         if snaps.live(p)?.is_some() {
             if !snapshots::is_snapshot(&p.name)? {
                 return Ok(false);
@@ -192,7 +217,7 @@ fn mount_snapshot(snaps: &Snapshots, md: &Metadata, devices: &[(u32, u32)], p: &
 /// Mount partition `p`, mapped as its snapshot at `device`, read-only over
 /// its point; the snapshot is taken apart again if it does not mount.
 fn mount_mapped(p: &Partition, device: PathBuf, slot: Slot) -> Result<Mounted> {
-    let mount_point = mount_point(base(p, slot));
+    let mount_point = mount_point(base(p, slot.suffix()));
     let mounted = (|| -> Result<String> {
         fs::create_dir_all(&mount_point).with_context(|| format!("create {}", mount_point.display()))?;
         Ok(mount::mount_ro_over(&device, &mount_point).with_context(|| format!("mount {}", p.name))?.to_string())
@@ -210,14 +235,14 @@ fn mount_mapped(p: &Partition, device: PathBuf, slot: Slot) -> Result<Mounted> {
 /// `vendor`), in the order super lists them, whether or not they are mounted.
 pub fn slot_bases(slot: Slot) -> Result<Vec<String>> {
     let md = skyward_lp::read(&super_device(), slot.number())?;
-    Ok(slot_partitions(&md, slot).into_iter().map(|p| base(p, slot).to_string()).collect())
+    Ok(slot_partitions(&md, slot.suffix()).into_iter().map(|p| base(p, slot.suffix()).to_string()).collect())
 }
 
 /// The slot's logical partitions by base name with the bytes each holds, in
 /// the order super lists them.
 pub fn slot_sizes(slot: Slot) -> Result<Vec<(String, u64)>> {
     let md = skyward_lp::read(&super_device(), slot.number())?;
-    Ok(slot_partitions(&md, slot).into_iter().map(|p| (base(p, slot).to_string(), bytes(p))).collect())
+    Ok(slot_partitions(&md, slot.suffix()).into_iter().map(|p| (base(p, slot.suffix()).to_string(), bytes(p))).collect())
 }
 
 /// One of the slot's logical partitions mapped whole under a name of its
@@ -238,7 +263,7 @@ pub fn map_whole(slot: Slot, base_name: &str, name: &str, readonly: bool) -> Res
     let md = skyward_lp::read(&super_dev, slot.number())?;
     let devices = block_devices(&md, &super_dev)?;
     let full = format!("{base_name}{}", slot.suffix());
-    let p = slot_partitions(&md, slot).into_iter().find(|p| p.name == full).with_context(|| format!("super holds no {full}"))?;
+    let p = slot_partitions(&md, slot.suffix()).into_iter().find(|p| p.name == full).with_context(|| format!("super holds no {full}"))?;
     let device = dm::create(name, &targets(p, &devices), readonly)?;
     Ok(Whole { name: name.into(), device, size: bytes(p) })
 }
@@ -268,7 +293,7 @@ pub fn map_slot(slot: Slot) -> Result<SlotMaps> {
     let md = skyward_lp::read(&super_dev, slot.number())?;
     let devices = block_devices(&md, &super_dev)?;
     let mut maps = SlotMaps::default();
-    for p in slot_partitions(&md, slot) {
+    for p in slot_partitions(&md, slot.suffix()) {
         if let Err(e) = map_writable(p, targets(p, &devices), &mut maps) {
             return Err(match unmap_slot(&maps) {
                 Ok(()) => e,
@@ -313,7 +338,7 @@ pub fn mount_one(slot: Slot, base_name: &str) -> Result<Mounted> {
     let md = skyward_lp::read(&super_dev, slot.number())?;
     let devices = block_devices(&md, &super_dev)?;
     let name = format!("{base_name}{}", slot.suffix());
-    let p = slot_partitions(&md, slot)
+    let p = slot_partitions(&md, slot.suffix())
         .into_iter()
         .find(|p| p.name == name)
         .with_context(|| format!("super holds no {name}"))?;
@@ -325,7 +350,7 @@ pub fn mount_one(slot: Slot, base_name: &str) -> Result<Mounted> {
     match status {
         Some(_) if dm::status(&name)?.is_some() => mount_mapped(p, Path::new("/dev/block").join(dm_node(&name)?), slot),
         Some((s, status)) => mount_snapshot(s, &md, &devices, p, &status, slot),
-        None => map_and_mount(p, &devices, slot),
+        None => map_and_mount(p, &devices, slot.suffix()),
     }
 }
 
@@ -366,7 +391,7 @@ pub fn unmount_one(slot: Slot, base_name: &str) -> Result<()> {
 
 /// The slot's partitions that are mapped and show on their mount points, in
 /// the order they were mapped.
-pub fn mounted_partitions(slot: Slot) -> Result<Vec<Mounted>> {
+pub fn mounted_partitions(suffix: &str) -> Result<Vec<Mounted>> {
     let mut found = Vec::new();
     for entry in fs::read_dir("/sys/block").context("read /sys/block")? {
         let entry = entry?;
@@ -375,7 +400,7 @@ pub fn mounted_partitions(slot: Slot) -> Result<Vec<Mounted>> {
         let name_file = entry.path().join("dm/name");
         let name = fs::read_to_string(&name_file).with_context(|| format!("read {}", name_file.display()))?;
         let name = name.trim();
-        let Some(base) = name.strip_suffix(slot.suffix()) else { continue };
+        let Some(base) = (if suffix.is_empty() { Some(name) } else { name.strip_suffix(suffix) }) else { continue };
         let device = Path::new("/dev/block").join(&node);
         let mount_point = mount_point(base);
         let Some(shown) = mount::visible(&mount_point)? else { continue };
@@ -395,7 +420,7 @@ pub fn mounted_partitions(slot: Slot) -> Result<Vec<Mounted>> {
 /// the tree, and those files and its device stay until let go. /metadata
 /// stays mounted for the update.
 pub fn release_partitions(slot: Slot, busy: &[PathBuf]) -> Result<()> {
-    for m in mounted_partitions(slot)?.into_iter().rev() {
+    for m in mounted_partitions(slot.suffix())?.into_iter().rev() {
         if busy.contains(&m.mount_point) {
             mount::umount_detach_over(&m.mount_point)?;
         } else {
@@ -411,8 +436,8 @@ pub fn release_partitions(slot: Slot, busy: &[PathBuf]) -> Result<()> {
 /// /metadata.
 pub fn unmount_partitions(slot: Slot) -> Result<()> {
     let md = skyward_lp::read(&super_device(), slot.number())?;
-    for p in slot_partitions(&md, slot).into_iter().rev() {
-        unmap(&p.name, &mount_point(base(p, slot)))?;
+    for p in slot_partitions(&md, slot.suffix()).into_iter().rev() {
+        unmap(&p.name, &mount_point(base(p, slot.suffix())))?;
     }
     let metadata = Path::new(METADATA);
     let metadata_dev = devnum(Path::new(BY_NAME).join("metadata"))?;
