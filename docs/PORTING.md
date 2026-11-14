@@ -261,14 +261,29 @@ adb shell "sha256sum /system/bin/recovery"     # 应等于本地 skyward 二进�
 > ```
 > 别照抄 `/tmp/nuwa.toml`，新机型要换成自己的文件名。
 
+> **字体子集必须可复现**：`upstream/resources/fonts/subset_font.py` 从 git 全量字体
+> （`c11f10f`）重建 `MiSansVF.ttf`，字符集 = UI 三语字符串字面量 + GB2312 全表 + 空格。
+> 改了 UI 文案就重跑一次（`python3 upstream/resources/fonts/subset_font.py`），否则新字
+> 会显示成小方框。三个坑：Rust 的 `\` 行续接会让收集正则提前截断；`unicode_escape`
+> 会把 UTF-8 中文变乱码；**绝不能对已子集的字体再子集**（字形二次丢失）。脚本会逐字
+> 自检并打印缺字，缺字时以非零状态退出。
+
 ### 5.3 验收清单（照着逐项打勾）
 
 | 项 | 判定方式 | 不通过先查 |
 |---|---|---|
 | 启动 / 显示 | 开机日志 `… recovery up`，UI 正常显示 | 底座版本、AVB footer、分区结构 |
 | 触摸 | 能滑动、能点按 | `[modules].load`、`[[service]]`、`[[owners]]`、`[touch]` |
-| **data 解密** | 输锁屏密码后 `/data` 以读写挂载（本项目是 f2fs，识别出 0/10/999 三个用户） | **TEE 五件套是否全起**、`ready_*` 顺序、`prop.default` |
+| **data 解密** | 输锁屏密码后 `/data` 以读写挂载（本项目是 f2fs，识别出 0/10/999 三个用户） | **先确认这台机器到底加不加密**：见下方「先查加密状态」；加密的机器才查 TEE 五件套、`ready_*` 顺序、`prop.default` |
 | 密码错误提示 | 报 `the secure world does not recognise that credential` 说明**链路是通的**、只是密码不对；报别的错才是链路问题 | 同上 |
+
+> **先查加密状态，别急着拉 TEE**（cepheus 的教训）：把 `userdata` 按 fstab 选项只读挂到
+> 临时目录，若目录内容明文可读、且 `/data/unencrypted` 不存在，说明 ROM 禁用了 FBE、
+> `/data` 无元数据加密层——**根本不需要 keymaster/keymint 客户端**。此时走「原设备直挂」
+> 路径即可，还要主动把 `/data/media/0` 绑到 `/sdcard`，否则没有用户需要解锁、共享存储
+> 永远不显示，MTP 表现为「一直正在连接设备」。fstab 里的 `wrappedkey` 只是逐文件加密标志，
+> **不是**元数据加密标志；`metadata_encryption=` 才是。`skyward-crypto::data::Encryption::of()`
+> 返回 `Option` 就是为这条分叉准备的。 |
 | Wi-Fi | WPA3/SAE 连上、拿到 IPv4 + IPv6 | `[wlan]` 模块、固件路径、MAC 分区、`interface` |
 | 备份 | 产出镜像且 `modemst1` 的 sha256 与清单一致 | `[backup].efs` 分区名 |
 | AOD / 背光 | 15 s 后亮度降到约 2%，轻触唤醒 | 背光节点由代码枚举 `/sys/class/backlight`、优先 `panel0-backlight`；节点名不同要改 `skyward/src/ui.rs:95` |
@@ -331,7 +346,9 @@ $A shell "SKYWARD_FONT_DIR=/tmp/fonts /tmp/skyward-ui-test 2>&1 | tail -20"
 | 症状 | 最可能的原因 |
 |---|---|
 | 卡开机 logo / 起不来 | 底座 `recovery.img` 与手机固件版本不匹配、ramdisk 压缩方式不同、分区结构不同（尤其 recovery 不在独立分区时） |
-| 能进界面但 `/data` 挂不上 | TEE 五件套缺一个或 `ready_*` 顺序错；HAL 路径在本机不一样；`prop.default` 的构建版本属性没处理干净 |
+| 能进界面但 `/data` 挂不上 | 先确认是否真的加密（见 5.3 的「先查加密状态」）；加密机器才查 TEE 五件套缺一个或 `ready_*` 顺序错、HAL 路径、`prop.default` |
+| 解密页直接完成但电脑连不上存储 / 文件管理器空 | 无 FBE 设备没有用户要解锁，`show_owner_storage()` 没被调用，`/sdcard` 未绑定；在 `open_without_credential` 里哨兵缺失时主动绑定 |
+| 换了 ramdisk 后卡 logo | bootimg header 的 id（sha1 @576）由 `skyward-pack` 按 kernel+ramdisk 重算；必须从 `build.sh pack` 产物出发只覆盖 kernel 区，不能在已刷镜像上改 ramdisk 而沿用旧 id，abl 会拒绝启动 |
 | 触摸完全没反应 | `[modules].load` 没加载触摸驱动；`[[service]]` 没起；`[[owners]]` 权限没给；`sources` 指错分区 |
 | 背光不变 / AOD 不亮 | `/sys/class/backlight` 下没有 `panel0-backlight` 且枚举回退不对（`skyward/src/ui.rs`） |
 | 无震动 | `[haptics]` 的 `resonance` 节点、`click` 波形编号与本机驱动不符 |

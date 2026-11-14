@@ -3688,11 +3688,11 @@ const NOTICE: Text = ["声明", "聲明", "Notice"];
 
 const MODIFIED_NOTE: Text = [
     "本移植基于 Skyward 0.2.0，为小米 9（cepheus）修改。修改部分 Copyright (C) 2026 Lin Zixi。\n\n\
-改动：适配小米 9 的启动镜像格式（bootimg v0-v1）与设备树表，支持非 A/B 设备；新增息屏显示；新增熄屏后的锁屏（上滑解锁，可另设数字密码）。完整记录见项目仓库的 CHANGELOG 与 docs/PATCHES.md。",
+改动：适配小米 9 的启动镜像格式（bootimg v0-v1）与设备树表，支持非 A/B 设备；本机未启用元数据加密，data 分区直接以 f2fs 挂载，文件管理与 MTP 存储可用；新增息屏显示；新增熄屏后的锁屏（上滑解锁，可另设数字密码）。完整记录见项目仓库的 CHANGELOG 与 docs/PATCHES.md。",
     "本移植基於 Skyward 0.2.0，為小米 9（cepheus）修改。修改部分 Copyright (C) 2026 Lin Zixi。\n\n\
-改動：適配小米 9 的啟動鏡像格式（bootimg v0-v1）與裝置樹表，支援非 A/B 裝置；新增息屏顯示；新增熄屏後的鎖屏（上滑解鎖，可另設數字密碼）。完整記錄見專案倉庫的 CHANGELOG 與 docs/PATCHES.md。",
+改動：適配小米 9 的啟動鏡像格式（bootimg v0-v1）與裝置樹表，支援非 A/B 裝置；本機未啟用中繼資料加密，data 分割區直接以 f2fs 掛載，檔案管理與 MTP 儲存可用；新增息屏顯示；新增熄屏後的鎖屏（上滑解鎖，可另設數字密碼）。完整記錄見專案倉庫的 CHANGELOG 與 docs/PATCHES.md。",
     "This port is a modified version of Skyward 0.2.0 for the Xiaomi 9 (cepheus). Modifications Copyright (C) 2026 Lin Zixi.\n\n\
-The changes: the boot image format the Xiaomi 9 carries (header v0-v1 and its device tree table), support for phones without A/B slots, an always-on clock, and a lock screen the panel takes when it goes off (a slide to open, or a code of its own). The full record is in the project's CHANGELOG and docs/PATCHES.md.",
+The changes: the boot image format the Xiaomi 9 carries (header v0-v1 and its device tree table), support for phones without A/B slots, the data partition mounted directly as f2fs where metadata encryption is off (so files and MTP storage are available), an always-on clock, and a lock screen the panel takes when it goes off (a slide to open, or a code of its own). The full record is in the project's CHANGELOG and docs/PATCHES.md.",
 ];
 
 /// Skyward's own licence.

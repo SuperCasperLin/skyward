@@ -8,7 +8,7 @@ recovery 变成**原生支持 data 解密**的 Skyward。两个机型各走一�
 | 机型 | 分支 | 当前版本 | 状态 |
 |---|---|---|---|
 | 小米 13 Pro（`nuwa`） | `master` | `SW-v0.2.0-nuwa-v0.2.4` | **完整可用**：解密 / Wi-Fi / 备份 / AOD / 锁屏全验证 |
-| 小米 9（`cepheus`） | `cepheus` | `SW-v0.2.0-cepheus-v0.1.0`（工程中） | 首个能启动版本：UI / 触摸 / AOD / 锁屏 ✓，TEE 服务链已拉起，解密开发中 |
+| 小米 9（`cepheus`） | `cepheus` | `SW-v0.2.0-cepheus-v0.1.0`（工程中） | UI / 触摸 / AOD / 锁屏 / 解密 / 文件管理 / MTP 全部真机验证 ✓（同版本优化，尚未发版） |
 
 <p>
   <img src="docs/images/decrypt-dark.png" width="24%" alt="解密 data">
@@ -78,19 +78,25 @@ cepheus 分支（自 master 的 nuwa v0.2.4 定版切出，UI 层零丢失——
 | 老式镜像格式（header **v0–v1** + qcdt 设备树表），上游只认 v3/v4 | 打包器全世代支持：qcdt 保持**原始绝对位置**（abl 按它定位设备树），重建镜像覆盖到 stock 原字节上，stock 的 vbmeta/footer 原样保留 |
 | **non-A/B** 设备，无 boot-control HAL | `mount_dynamic`：无后缀逻辑分区 + LP 元数据槽 0；super 藏在物理 `system` 分区（配置 `super_device`） |
 | ROM 动态分区是 **erofs**，官方 V12.5.6 recovery 内核（4.14.180）不支持 | 换 **ROM 自带的 XTurbo 内核**（4.14.357，自带 DTB）：kernel 区尺寸缩水 + 零填充，几何不动，abl 照单全收 |
-| TEE 链是 keymaster **4.1 HIDL**（nuwa 是 keymint AIDL） | 4.1 HIDL 客户端开发中 |
+| `/data` **无元数据加密**（ROM 禁用了 FBE，裸 f2fs） | 不需要 TEE 客户端：`Encryption::of()` 返回 `None` → 原设备直挂、不建 dm 映射；`/data/unencrypted` 哨兵缺失 → 跳过共享密钥与用户密钥；无 FBE 时主动绑定 `/sdcard`（否则 MTP 连不上）。TEE 服务链虽已全线拉起，但不参与解密 |
 
-**已验证**（真机，2026-11-13，镜像 sha256 `ced66a3e…` 起各版）：启动、显示、触摸、AOD、锁屏、
-重启、三语显示、规格页、文件管理器、许可页。
+**已验证**（真机，2026-11-13 起各版）：启动、显示、触摸、AOD、锁屏、重启、三语显示、
+规格页、文件管理器、许可页。
 
-**工程进行中**（2026-11-14 起的日志）：
+**解密已验证**（真机，2026-11-14，`composite-plain-data4.img`）：解密页直接完成、
+文件管理显示真实 `/data` 目录、`/sdcard` 可见 `DCIM`/`Download` 等、电脑文件资源管理器
+连上存储。日志显示 `fsck` 状态 0、`userdata` 以 f2fs 直挂 `/data`、无待解锁用户。
+
+**工程进展**（2026-11-14，已完成）：
 
 - ROM 的全部动态分区（system/vendor/product/odm/system_ext）已在 recovery 内以 **erofs 挂载**；
-- **qseecomd 存活，10 个 TEE 监听线程 = keymaster TA 已加载进安全世界**；
-- hwservicemanager 运行中；keymaster@4.1 HAL 已拉起、已连 QSEE，注册环节调试中；
-- 为此做的通用修复：loop 设备旧内核 ioctl 回退（4.14 无 LOOP_CONFIGURE）、binderfs 自动
+- TEE 服务链全线拉起（qseecomd / spdaemon / sec_nvm / hwservicemanager / keymaster@4.1 /
+  gatekeeper@1.0），但取证确认 `/data` 无元数据加密，解密改为不走 TEE；
+- 通用修复：loop 设备旧内核 ioctl 回退（4.14 无 LOOP_CONFIGURE）、binderfs 自动
   挂载与三节点链接、`/dev/block/by-name` 缺失时链到 `bootdevice/by-name`、固件回退开关
-  非致命化、无 A/B 时的优雅降级。
+  非致命化、无 A/B 时的优雅降级；
+- 镜像合成约定：必须从 `build.sh pack` 产物出发只覆盖 kernel 区。bootimg header 的 id
+  （sha1 @576）由 pack 按 kernel+ramdisk 重算，直接改 ramdisk 而沿用旧 id 会被 abl 拒绝（卡 logo）。
 
 ## 实测情况
 
@@ -155,7 +161,8 @@ nuwa（`master` 分支）：
 cepheus（`cepheus` 分支）：
 
 - `SW-v0.2.0-cepheus-v0.1.0` —— 第一版：打包器支持 v0–v1 + qcdt 几何保留，64 MiB 分区适配
-  （字体子集化），首个能启动、UI 完整可用的版本；解密在后续版本开发中。
+  （字体子集化），首个能启动、UI 完整可用的版本；解密在该版本的同版本优化中完成并实测通过，
+  尚未升版发版。
 
 上游发新版后重新定基，编号随之变成 `SW-v0.3.0-nuwa-v0.1.0` 这样的形式，一眼能看出
 基于哪个上游、自己改到第几轮。
@@ -193,8 +200,9 @@ carries nuwa at `SW-v0.2.0-nuwa-v0.2.4` (decryption, Wi-Fi, backups, an always-o
 and a lock screen, all verified on hardware), `cepheus` carries the Mi 9 line, whose
 first bootable build `SW-v0.2.0-cepheus-v0.1.0` adapts the packer to the older boot
 image generations (header v0–v1 and the device tree table the bootloader reads in
-place), fits a 64 MiB recovery partition and runs without A/B slots; data decryption
-for it is in the works.
+place), fits a 64 MiB recovery partition and runs without A/B slots. Its `/data`
+turned out to carry no metadata encryption, so the partition is mounted directly;
+decryption, file management and MTP storage are all verified on hardware.
 
 Skyward reuses the stock recovery image as a substrate — keeping its init, adbd, SELinux
 policy and vendor `.so` files — and replaces only `system/bin/recovery` with a Rust program

@@ -3,11 +3,55 @@
 本项目的版本号为 `SW-v<上游基线>-<机型>-v<本移植版本>`，每个机型一条计数线。格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [未发布] — cepheus 同版本优化（`SW-v0.2.0-cepheus-v0.1.0`，未升版本号）
+
+**data 解密支持（真机四项验收全过）**。取证发现这台 ROM 禁用了 FBE，`/data` 是裸 f2fs、
+无元数据加密层，因此不需要 TEE 客户端；解密走「原设备直挂」路径。
+
+### 新增
+
+- **无元数据加密的 `/data` 支持**（`skyward-crypto`）：`Encryption::of()` 改为返回 `Option`，
+  fstab 无 `metadata_encryption` 时返回 `None`；`map()` 分叉——无加密直接返回原设备
+  （`mapped_by_us=false`，不建 dm 映射、卸载时不删设备）；`/data/unencrypted` 哨兵缺失时
+  跳过共享密钥与用户密钥，整个解密不碰密钥服务。
+- **密钥服务可选**（`Keys` 枚举：`KeyMint` / `Unavailable`）：服务未声明或服务管理器不应答
+  一律降级为 `Unavailable`；真加密设备会在取密钥时得到明确报错，而不是卡在启动探测。
+- **无 FBE 时主动绑定 `/sdcard`**：`open_without_credential` 在哨兵缺失时调用
+  `show_owner_storage()`，否则没有用户需要解锁 → 共享存储永远不显示 → MTP 连不上存储。
+
+### 修复
+
+- 卡 logo：bootimg header 的 id（sha1 @576）由 `skyward-pack` 按 kernel+ramdisk 重算，
+  合成镜像必须从 `build.sh pack` 产物出发只覆盖 kernel 区，不可在已刷镜像上换 ramdisk
+  而沿用旧 id——abl 会拒绝启动。
+- 字体子集缺繁体字形（「倉/專/庫/見/鏡」等显示小方框）：`collect_chars.py` 遇到 Rust 的
+  `\` 行续接提前截断，许可页第二段从未收进字符集；且 `subset_font.py` 从已子集的字体
+  再子集，字形二次丢失。现改为**从 git 全量字体（c11f10f）重做**，并把生成脚本
+  `upstream/resources/fonts/subset_font.py` 纳入版本库（原先在 `.gitignore` 忽略的
+  `refs/` 里）。逐字核对全部 6335 条 UI 字符串字面量，零缺字、空格保留。
+- 修了 2 个遗留测试断言（`Encryption::of` 返回 `Option` 后未同步），补「无加密 → None」
+  回归用例；`skyward-crypto` 50 个单元测试推真机全部通过，`skyward-ui` 357 通过 / 1 失败
+  （`lang::tests` 需 `read_dir(CARGO_MANIFEST_DIR/src)`，设备上无源码树，属环境限制）。
+
+### 变更
+
+- 许可页 `MODIFIED_NOTE` 三语文案补上「本机未启用元数据加密，data 分区直接以 f2fs
+  挂载，文件管理与 MTP 存储可用」，与实测行为一致。
+
+### 实测
+
+真机（2026-11-14，`composite-plain-data4.img` / `…data5.img`，sha256 `62ec348010d2a33a`）：
+解密页直接完成、文件管理显示真实 `/data` 目录、`/sdcard` 可见 `DCIM`/`Download`、
+电脑文件资源管理器连上存储；许可页简/繁/英三语文案无小方框、版式正常。
+日志证据：`fsck` 状态 0 → `userdata` 以 f2fs 直挂 `/data` → 无待解锁用户；
+`/data` 与 `/sdcard` 同为 `/dev/block/sda31`（无 dm 层）。
+
 ## [SW-v0.2.0-cepheus-v0.1.0] — 2026-11-14
 
 小米 9（cepheus）分支的第一个能启动版本。cepheus 与 nuwa 是两代完全不同的机型：
 64 MiB recovery 分区、老式镜像格式（header v0–v1 + qcdt）、non-A/B、erofs 动态分区、
-keymaster 4.1 HIDL。本版打包器全世代支持，UI 完整可用；data 解密在后续版本开发中。
+keymaster 4.1 HIDL。本版打包器全世代支持，UI 完整可用；data 解密未包含在本版，
+随后在[未发布](#未发布--cepheus-同版本优化sw-v020-cepheus-v010未升版本号)的同版本优化中完成。
 
 ### 新增
 
@@ -31,7 +75,7 @@ keymaster 4.1 HIDL。本版打包器全世代支持，UI 完整可用；data 解
 ### 实测
 
 启动、显示、触摸、AOD、锁屏、重启、三语显示、规格页、文件管理器、许可页——全部在真机
-通过。数据解密在后续版本开发中（qseecomd 存活、TEE 监听线程就位）。
+通过。本版未包含 data 解密（当时 TEE 服务链拉起、qseecomd 存活，但 `/data` 加密状态未定）。
 
 ## [SW-v0.2.0-nuwa-v0.2.4] — 2026-11-11
 

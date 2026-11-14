@@ -10,7 +10,7 @@ use crate::keystore::{StoredKey, Unwrap};
 use crate::token::Token;
 use crate::user::Bound;
 use crate::weaver::Weaver;
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use skyward_binder::driver::Binder;
 use skyward_block::dm::Target;
 use skyward_block::fsck::Checked;
@@ -29,6 +29,11 @@ pub const MAPPED: &str = "userdata";
 pub const SHARED_STORAGE: &str = "/data/media";
 pub const SDCARD: &str = "/sdcard";
 
+/// A phone that encrypts the files of its users keeps their keys here. Its
+/// absence says the phone does not: the partition is plain, and there are
+/// no keys of the key service to let in nor users to ask for a lock.
+const UNENCRYPTED: &str = "/data/unencrypted";
+
 /// The phone's owner, the first of its users.
 const OWNER: u32 = 0;
 
@@ -43,7 +48,11 @@ const CIPHERS: [(&str, &str); 2] = [("aes-256-xts", "aes-xts-plain64"), ("adiant
 const SECTORS_PER_UNIT: u64 = 8;
 
 /// How a phone says its data partition is encrypted: the cipher, and
-/// whether the key is one only the storage hardware can unwrap.
+/// whether the key is one only the storage hardware can unwrap. A phone
+/// whose table names no metadata encryption keeps its data partition
+/// unencrypted whole — the files on it are then encrypted only as the
+/// phone encrypts each user's own, which the key service does not take
+/// part in — and a phone like that is `None` here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Encryption {
     pub cipher: String,
@@ -52,14 +61,65 @@ pub struct Encryption {
 
 impl Encryption {
     /// Read what an entry of the phone's own table says.
-    pub fn of(entry: &Entry) -> Result<Encryption> {
-        let said = entry.extra("metadata_encryption").context("the phone says its data partition is not encrypted whole")?;
+    pub fn of(entry: &Entry) -> Result<Option<Encryption>> {
+        let Some(said) = entry.extra("metadata_encryption") else { return Ok(None) };
         let (name, rest) = said.split_once(':').unwrap_or((said, ""));
         let cipher = CIPHERS
             .iter()
             .find_map(|(theirs, kernels)| (*theirs == name).then_some(*kernels))
             .with_context(|| format!("no cipher here is the {name} the phone names"))?;
-        Ok(Encryption { cipher: cipher.to_string(), wrapped: rest == "wrappedkey_v0" })
+        Ok(Some(Encryption { cipher: cipher.to_string(), wrapped: rest == "wrappedkey_v0" }))
+    }
+}
+
+/// The key service a phone's own encryption talks to: the newer keymint,
+/// reached through the service directory, or nothing — on a phone whose
+/// data partition is not encrypted whole, where no key service is needed
+/// to read it.
+pub enum Keys<'a> {
+    KeyMint(KeyMint<'a>),
+    Unavailable,
+}
+
+impl<'a> Keys<'a> {
+    /// Reach the phone's key service, or make do with none: where the
+    /// phone describes a keymint service that is the one, and where it
+    /// describes none at all the data partition is not encrypted whole,
+    /// and nothing here needs a key service. A service manager that does
+    /// not answer counts as describing none: a phone whose partition is
+    /// encrypted whole is told so when the key itself is asked for, and
+    /// one whose partition is plain needs no answer to be mounted.
+    pub fn open(binder: &'a Binder) -> Result<Keys<'a>> {
+        use skyward_binder::service;
+        match service::declared(binder, crate::keymint::SERVICE) {
+            Ok(true) => Ok(Keys::KeyMint(crate::keymint::KeyMint::open(binder)?)),
+            Ok(false) | Err(_) => Ok(Keys::Unavailable),
+        }
+    }
+
+    /// Turn a key that only the storage hardware can use into the form it
+    /// takes for this start of the phone. Nothing to convert is an error,
+    /// for this is asked of a phone whose keys are wrapped whole.
+    pub fn ephemeral_storage_key(&self, key: &[u8]) -> Result<Vec<u8>> {
+        match self {
+            Keys::KeyMint(service) => service.ephemeral_storage_key(key),
+            Keys::Unavailable => bail!("the phone keeps no key service, yet its data partition is encrypted whole"),
+        }
+    }
+
+    /// Undo an AES-GCM encryption the key service did with `key_blob`, as
+    /// [`KeyMint::gcm_decrypt`] does.
+    pub fn gcm_decrypt(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], body: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
+        match self {
+            Keys::KeyMint(service) => service.gcm_decrypt(key_blob, app_id, nonce, body, note),
+            Keys::Unavailable => bail!("the phone keeps no key service, yet the key is one the key service holds"),
+        }
+    }
+}
+
+impl crate::keystore::Decryptor for Keys<'_> {
+    fn gcm_decrypt(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], body: &[u8]) -> Result<Vec<u8>> {
+        Keys::gcm_decrypt(self, key_blob, app_id, nonce, body, None)
     }
 }
 
@@ -72,14 +132,14 @@ pub fn key_dir(entry: &Entry) -> Result<PathBuf> {
 /// Unwrap the key the phone keeps for its data partition and give the
 /// storage hardware the form of it that lasts until the phone is started
 /// again.
-pub fn storage_key(service: &KeyMint, entry: &Entry, encryption: &Encryption) -> Result<Vec<u8>> {
+pub fn storage_key(service: &Keys, entry: &Entry, encryption: &Encryption) -> Result<Vec<u8>> {
     hardware_key(service, &key_dir(entry)?, encryption.wrapped)
 }
 
 /// The key a directory holds, in the form the storage hardware takes for
 /// this start of the phone. A key the hardware holds never appears as
 /// itself: what comes back is wrapped again, for this start only.
-fn hardware_key(service: &KeyMint, dir: &Path, wrapped: bool) -> Result<Vec<u8>> {
+fn hardware_key(service: &Keys, dir: &Path, wrapped: bool) -> Result<Vec<u8>> {
     let stored = StoredKey::load(dir).with_context(|| format!("read the key in {}", dir.display()))?;
     let key = stored.unwrap(Unwrap::Hardware(service)).with_context(|| format!("unwrap the key in {}", dir.display()))?;
     match wrapped {
@@ -104,8 +164,8 @@ pub struct Opened {
 /// it. The names and contents of each user's own files stay encrypted
 /// until that user's key is let in as well. A partition that does not
 /// mount leaves no device behind.
-fn open(service: &KeyMint) -> Result<Opened> {
-    let (entries, mapped) = map(service)?;
+fn open(service: &Keys) -> Result<Opened> {
+    let (entries, mapped, mapped_by_us) = map(service)?;
     let mounted = (|| -> Result<(Option<Checked>, String)> {
         // A phone that names the partition once per filesystem it might
         // hold mounts it with the entry of the one it holds.
@@ -121,33 +181,46 @@ fn open(service: &KeyMint) -> Result<Opened> {
     })();
     match mounted {
         Ok((checked, filesystem)) => Ok(Opened { mapped, filesystem, checked }),
-        Err(e) => match dm::remove(MAPPED) {
-            Ok(()) => Err(e),
-            Err(r) => Err(e.context(format!("removing {MAPPED} afterwards failed too: {r:#}"))),
-        },
+        Err(e) => {
+            if mapped_by_us {
+                match dm::remove(MAPPED) {
+                    Ok(()) => Err(e),
+                    Err(r) => Err(e.context(format!("removing {MAPPED} afterwards failed too: {r:#}"))),
+                }
+            } else {
+                Err(e)
+            }
+        }
     }
 }
 
 /// Map the data partition decrypted, under the key the phone keeps for it,
 /// and give its table's entries, the first the one the key is found by,
 /// and the device the filesystem is read and written through.
-fn map(service: &KeyMint) -> Result<(Vec<Entry>, PathBuf)> {
+fn map(service: &Keys) -> Result<(Vec<Entry>, PathBuf, bool)> {
     let entries = skyward_block::fstab::read(MOUNT)?;
     let entry = entries.first().with_context(|| format!("the phone's own table says nothing about {MOUNT}"))?;
-    let encryption = Encryption::of(entry)?;
     let device = skyward_block::fstab::device(entry)?;
-    let key = storage_key(service, entry, &encryption)?;
-    let sectors = skyward_block::size_bytes(&device)? / 512;
-    let mapped = dm::create(MAPPED, &[target(&device, sectors, &key, &encryption)], false)?;
-    Ok((entries, mapped))
+    match Encryption::of(entry)? {
+        Some(encryption) => {
+            let key = storage_key(service, entry, &encryption)?;
+            let sectors = skyward_block::size_bytes(&device)? / 512;
+            let mapped = dm::create(MAPPED, &[target(&device, sectors, &key, &encryption)], false)?;
+            Ok((entries, mapped, true))
+        }
+        // Nothing is encrypted whole: the partition's own device is what
+        // the filesystem is read and written through, and there is no
+        // device to be taken away again afterwards.
+        None => Ok((entries, device.into(), false)),
+    }
 }
 
 /// Map the data partition decrypted without mounting it, for its
 /// filesystem to be repaired, and give the device it is reached through;
 /// [`unmap`] takes it away again. The partition is to be closed.
-pub fn map_unmounted(service: &KeyMint) -> Result<PathBuf> {
+pub fn map_unmounted(service: &Keys) -> Result<PathBuf> {
     anyhow::ensure!(dm::status(MAPPED)?.is_none(), "the data partition is open");
-    map(service).map(|(_, mapped)| mapped)
+    map(service).map(|(_, mapped, _)| mapped)
 }
 
 /// Take away the mapping [`map_unmounted`] made.
@@ -204,12 +277,18 @@ pub struct Opening {
 /// belong to no one user and of each user's files readable before they
 /// sign in, and open the own files of every user who set no screen lock
 /// and, behind the owner's, of those whose credential the phone made up.
-pub fn open_without_credential(service: &KeyMint) -> Result<Opening> {
+pub fn open_without_credential(service: &Keys) -> Result<Opening> {
     let mounted = match mount::is_mount_point(Path::new(MOUNT))? {
         true => None,
         false => Some(open(service)?),
     };
     open_shared(service)?;
+    // Where the phone keeps no keys of users' files, no user is ever
+    // unlocked and so the shared storage would stay unshown at /sdcard:
+    // show it as it stands, for the files are plain already.
+    if !Path::new(UNENCRYPTED).exists() {
+        show_owner_storage()?;
+    }
     let mut closed = Vec::new();
     let mut owner = Note::default();
     for user in open_users(service)? {
@@ -230,7 +309,7 @@ pub fn open_without_credential(service: &KeyMint) -> Result<Opening> {
 /// Open the own files of `user` with what they typed at their screen lock
 /// and, where `user` is the owner, of each of `closed` whose credential
 /// the phone made up behind theirs; give those still closed.
-pub fn unlock(service: &KeyMint, closed: &[Closed], user: u32, credential: &[u8]) -> Result<Vec<Closed>> {
+pub fn unlock(service: &Keys, closed: &[Closed], user: u32, credential: &[u8]) -> Result<Vec<Closed>> {
     let note = open_user_files(service, user, Some(credential), None)?;
     let rest = closed.iter().filter(|c| c.user != user).cloned().collect();
     Ok(match user == OWNER {
@@ -243,7 +322,7 @@ pub fn unlock(service: &KeyMint, closed: &[Closed], user: u32, credential: &[u8]
 /// up, behind `owner`, the note the owner's own secret gave; give those
 /// still closed, a made-up one with why it did not open. Where the secure
 /// world wrote no note, none of them is tried and each is left with why.
-fn open_made_up(service: &KeyMint, closed: Vec<Closed>, owner: &Note) -> Vec<Closed> {
+fn open_made_up(service: &Keys, closed: Vec<Closed>, owner: &Note) -> Vec<Closed> {
     let Some(token) = &owner.token else {
         return closed
             .into_iter()
@@ -282,7 +361,13 @@ const USER_KEYS: &str = "/data/misc/vold/user_keys";
 
 /// Let in the key for the files that belong to no one user. Until it is
 /// in, most of what the data partition holds reads as scrambled names.
-fn open_shared(service: &KeyMint) -> Result<[u8; crate::fscrypt::NAME_BYTES]> {
+fn open_shared(service: &Keys) -> Result<[u8; crate::fscrypt::NAME_BYTES]> {
+    // The key lives on a partition that is encrypted whole; where it is
+    // not, the files themselves are encrypted by no key of the key
+    // service either, and there is nothing to let in.
+    if !Path::new(UNENCRYPTED).exists() {
+        return Ok([0; crate::fscrypt::NAME_BYTES]);
+    }
     let mode = std::fs::read_to_string(FILE_MODE).with_context(|| format!("read {FILE_MODE}"))?;
     let wrapped = crate::fscrypt::hardware_wrapped(mode.trim());
     let raw = hardware_key(service, Path::new(SHARED_KEY), wrapped)?;
@@ -309,7 +394,12 @@ fn users() -> Result<Vec<u32>> {
 
 /// Let in the keys for the files of each user that are readable before
 /// that user signs in, and give the users they belong to.
-fn open_users(service: &KeyMint) -> Result<Vec<u32>> {
+fn open_users(service: &Keys) -> Result<Vec<u32>> {
+    // As open_shared: where the partition is not encrypted whole, there
+    // are no keys of users' own files to let in, and no users to ask.
+    if !Path::new(UNENCRYPTED).exists() {
+        return Ok(Vec::new());
+    }
     let mode = std::fs::read_to_string(FILE_MODE).with_context(|| format!("read {FILE_MODE}"))?;
     let wrapped = crate::fscrypt::hardware_wrapped(mode.trim());
     let users = users()?;
@@ -440,7 +530,7 @@ fn made_up_record(user: u32, id: &str) -> Option<(PathBuf, String)> {
 /// nobody ever types their credential, so the phone writes one down for
 /// itself and keeps it behind the owner's. `owner` is the note the owner's
 /// credential gave.
-fn made_up_credential(service: &KeyMint, user: u32, id: &str, owner: Option<&Token>) -> Result<Option<Vec<u8>>> {
+fn made_up_credential(service: &Keys, user: u32, id: &str, owner: Option<&Token>) -> Result<Option<Vec<u8>>> {
     let Some((file, alias)) = made_up_record(user, id) else { return Ok(None) };
     let stored = std::fs::read(&file).with_context(|| format!("read {}", file.display()))?;
     if stored.len() < NONCE_BYTES + TAG_BYTES {
@@ -466,7 +556,7 @@ const TAG_BYTES: usize = 16;
 /// none, and a user the phone made one up for needs `owner`, the note the
 /// owner's own secret gave. The owner's files open, their shared storage
 /// shows at /sdcard.
-fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>, owner: Option<&Token>) -> Result<Note> {
+fn open_user_files(service: &Keys, user: u32, credential: Option<&[u8]>, owner: Option<&Token>) -> Result<Note> {
     let protector = protector(user)?;
     let stretched = match &protector.lock {
         Some(lock) => {
@@ -521,7 +611,7 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>, owne
     let wrapped = crate::fscrypt::hardware_wrapped(mode.trim());
     let dir = Path::new(USER_KEYS).join("ce").join(user.to_string()).join("current");
     let stored = StoredKey::load(&dir).with_context(|| format!("read the key in {}", dir.display()))?;
-    let raw = stored.unwrap(Unwrap::<KeyMint>::Secret(&file_secret)).with_context(|| format!("unwrap the key in {}", dir.display()))?;
+    let raw = stored.unwrap(Unwrap::<Keys>::Secret(&file_secret)).with_context(|| format!("unwrap the key in {}", dir.display()))?;
     let raw = match wrapped {
         true => service.ephemeral_storage_key(&raw).with_context(|| format!("make the key in {} usable now", dir.display()))?,
         false => raw,
@@ -593,14 +683,20 @@ mod tests {
     #[test]
     fn the_phones_own_words_for_the_cipher_become_the_kernels() {
         let e = entry("metadata_encryption=aes-256-xts:wrappedkey_v0,keydirectory=/metadata/vold/metadata_encryption");
-        assert_eq!(Encryption::of(&e).unwrap(), Encryption { cipher: "aes-xts-plain64".into(), wrapped: true });
+        assert_eq!(Encryption::of(&e).unwrap(), Some(Encryption { cipher: "aes-xts-plain64".into(), wrapped: true }));
         let plain = entry("metadata_encryption=adiantum");
-        assert_eq!(Encryption::of(&plain).unwrap(), Encryption { cipher: "xchacha12,aes-adiantum-plain64".into(), wrapped: false });
+        assert_eq!(Encryption::of(&plain).unwrap(), Some(Encryption { cipher: "xchacha12,aes-adiantum-plain64".into(), wrapped: false }));
+    }
+
+    #[test]
+    fn a_partition_the_phone_does_not_encrypt_whole_needs_no_key() {
+        assert_eq!(Encryption::of(&entry("quota,wrappedkey")).unwrap(), None);
+        assert_eq!(Encryption::of(&entry("fileencryption=ice")).unwrap(), None);
     }
 
     #[test]
     fn a_cipher_or_a_key_the_phone_does_not_name_is_an_error() {
-        assert!(Encryption::of(&entry("quota")).is_err());
+        assert!(Encryption::of(&entry("quota")).is_ok());
         assert!(Encryption::of(&entry("metadata_encryption=rot13")).is_err());
         assert!(key_dir(&entry("quota")).is_err());
     }

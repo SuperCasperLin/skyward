@@ -61,13 +61,35 @@ groups = ["root", "drmrpc"]
 [[service]]
 path = "/mnt/system_ext/bin/hwservicemanager"
 libraries = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64"]
-user = "system"
+# Runs as root: its own start-up sets hwservicemanager.ready for the other
+# services to wait on, and the recovery's property service turns that set
+# away from the system user, which would leave the manager retrying the
+# set forever and never serving.
+user = "root"
 groups = ["system", "readproc"]
 
 # The key service, which is the only thing that can use the keys the phone
 # wrapped in hardware. This phone is of the keymaster kind, version 4.1,
 # not the keymint kind the newer phones speak; it registers with the
 # hardware service directory hwservicemanager keeps.
+#
+# Before it, the SPU's daemon: the key service's own start-up inits the
+# Secure Processing Unit and waits for the SP link to come up, which
+# never happens without this daemon loading the SPU's applications
+# (spss1p/spss2p) through the spcom driver. The phone's own init starts
+# it on post-fs; sec_nvm rides along, as the same lines start both.
+[[service]]
+path = "/vendor/bin/spdaemon"
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "system"
+groups = ["system"]
+
+[[service]]
+path = "/vendor/bin/sec_nvm"
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "system"
+groups = ["system"]
+
 [[service]]
 path = "/vendor/bin/hw/android.hardware.keymaster@4.1-service-qti"
 libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
