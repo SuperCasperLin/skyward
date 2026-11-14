@@ -64,10 +64,22 @@ system/vendor/boot/dtbo/logo/vbmeta → `exit status: 0` → `install: Ran { wip
 **卡刷完整通过**（写 system 镜像约 3 分钟，期间停在 `Patching system image...` 属正常）。
 测试：vab 16/16、install 122/122、crypto 50/50，ui 357/1（已知环境限制）。
 
-**Wi-Fi 仍未可用**：真系统对照确认驱动内建在 XTurbo 内核、`wlan_mac.bin` 并非必需，
-固件靠 icnss QMI 服务链（cnss-daemon / wcnss-service / pd-mapper / per_mgr）下载，
-recovery 尚未拉起这条链；`qca_cld3_wlan.ko` 是给旧官方内核编的，`finit_module`
-返回 `ENOKEY`，不应加载。下一轮补齐服务链后再验收。
+**Wi-Fi 仍未可用，但已推进到内核层**（同版本优化内继续）：
+- 拉起了真系统那条 QMI 服务链，并补上了 recovery 缺的 **`vndservicemanager`**
+  （vendor 服务目录的守护进程；没有它，`pm-service`/`cnss-daemon` 每次注册都
+  `binder: transaction failed -22`，一秒一次刷屏 442 次）；
+- 用「打开 `/dev/subsys_*` 设备节点」触发 PIL 启动电源域，`adsp` 与 `modem` 都能
+  **稳定 ONLINE 且不重启整机**（`disable_restart_work=1` + 各子系统
+  `restart_level=RELATED`）；QMI 服务 74（`msm/adsp/audio_pd`）与 180
+  （`msm/modem/wlan_pd`）都已建立，audio_pd 的 indication 正常到达；
+- 驱动内建在 XTurbo 内核，`[wlan] modules` 已清空（vendor 的 `.ko` 是旧官方内核编的，
+  `finit_module` 返回 `ENOKEY`）；`wlan_mac.bin` 条目去掉（真系统同样没有它）；
+- **剩下的卡点在内核**：`ipa` 驱动 probe 在 0.36 s 时因 `smp2p clk resp` 未就绪被
+  `-EPROBE_DEFER`，之后**不再重试**，而这个 4.14 驱动也不支持 unbind/bind
+  （`sysfs: cannot create duplicate filename '/class/ipa'`）。IPA 不就绪 →
+  `ipacm` 卡在 `ipa3_ioctl` → 没有 `QMI_IPA_INIT_MODEM_DRIVER_REQ` →
+  收不到 `wlan_pd` 的 indication → `icnss_qmi` 不握手 → 无 `wlan0`。
+  解开它需要改内核的 probe 顺序或驱动，超出 recovery 用户态范围。
 
 ## [SW-v0.2.0-cepheus-v0.1.0] — 2026-11-14
 

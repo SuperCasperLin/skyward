@@ -107,6 +107,99 @@ ready_hardware_service = "android.hardware.gatekeeper@1.0::IGatekeeper/default"
 user = "system"
 groups = ["system"]
 
+# The directory the phone's hardware services of the vendor kind register
+# with. A recovery carries none of it, and without it every one of them
+# fails to register, which is what the WLAN's chain then waits on forever.
+[[service]]
+path = "/vendor/bin/vndservicemanager"
+args = ["/dev/vndbinder"]
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "system"
+groups = ["system", "readproc"]
+# It says nothing when it is ready; give it a moment to listen.
+settle_ms = 500
+optional = true
+
+# The WLAN chip's firmware is loaded by the power domain `/dev/subsys_modem`
+# stands for, so the chain that serves that domain has to be up first: the
+# QMI router, the mapper that answers which service is on which node, and
+# the manager that boots and watches the subsystem it belongs to.
+[[service]]
+path = "/vendor/bin/qrtr-ns"
+args = ["-f"]
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "vendor_qrtr"
+groups = ["vendor_qrtr"]
+capabilities = ["NET_BIND_SERVICE"]
+settle_ms = 300
+optional = true
+
+# The QMI services the modem publishes are only reachable to a phone whose
+# router was told which of them it may connect to.
+[[service]]
+path = "/vendor/bin/irsc_util"
+args = ["/vendor/etc/sec_config"]
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "root"
+groups = ["root"]
+oneshot = true
+optional = true
+
+[[service]]
+path = "/vendor/bin/pd-mapper"
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "system"
+groups = ["system"]
+settle_ms = 500
+optional = true
+
+[[service]]
+path = "/vendor/bin/pm-service"
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "system"
+groups = ["system"]
+optional = true
+
+# The data stack that asks the peripheral manager for the modem subsystem,
+# which is how the phone's own system boots it: the manager takes a
+# reference of its own, so the recovery does not have to hold the domain
+# open itself.
+[[service]]
+path = "/vendor/bin/netmgrd"
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "radio"
+groups = ["radio", "system"]
+optional = true
+# Once is enough: its asking is what boots the modem, and the manager keeps
+# its own reference from then on. Run as a one-shot so a build of it that
+# will not stay up does not start over and over.
+oneshot = true
+
+# The daemon that takes the chip's firmware from the modem once its power
+# domain is up, and tells the kernel driver so. It registers with the QMI
+# router before the domain is asked to start.
+[[service]]
+path = "/vendor/bin/cnss-daemon"
+args = ["-n", "-l"]
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "system"
+groups = ["system", "inet", "net_admin", "wifi"]
+capabilities = ["NET_ADMIN"]
+optional = true
+
+# The data path between the chip and the modem goes through the IPA, and
+# its driver publishes the service the chip's driver waits on before the
+# chip's power domain reports itself up. It starts once the domain is up.
+[[service]]
+path = "/vendor/bin/ipacm"
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "radio"
+groups = ["radio", "inet"]
+optional = true
+# The IPA has to be ready before the chip's power domain reports itself up,
+# so this starts once that domain is.
+after_domains = true
+
 # The processor images the radio's drivers ask for are on the modem
 # partition, which the phone mounts at /vendor/firmware_mnt; the WLAN's
 # settings and address the vendor partition's firmware folder hands over by
@@ -132,10 +225,23 @@ drop = [
 ]
 
 [wlan]
-modules = ["qca_cld3_wlan"]
+# The driver is built into the kernel this phone runs; the module the vendor
+# partition carries was built for the stock kernel's vermagic and the kernel
+# refuses to load it, so nothing is loaded here.
+modules = []
+# The chip's firmware comes from two power domains, and the kernel driver
+# waits for their services one after the other: the sensor DSP publishes
+# `msm/adsp/audio_pd` on QMI service 74, and the modem publishes
+# `msm/modem/wlan_pd` on service 180, which is what the chip driver is
+# listening for. Opening a domain's device asks the kernel to boot the
+# subsystem behind it; holding both open keeps them up. The recovery starts
+# neither on its own, so without this the chip never appears.
+subsys_devices = ["/dev/subsys_adsp"]
 firmware = [
     { name = "wlan/qca_cld/WCNSS_qcom_cfg.ini", path = "/vendor/etc/wifi/WCNSS_qcom_cfg.ini" },
-    { name = "wlan/qca_cld/wlan_mac.bin", partition = "persist", path = "wlan/wlan_mac.bin" },
+    # No wlan_mac.bin here: this ROM's own system starts with the same file
+    # missing and the chip takes the address the settings above name, so a
+    # firmware entry for it only makes the whole bring-up fail.
 ]
 interface = "wlan0"
 supplicant = "/vendor/bin/hw/wpa_supplicant"

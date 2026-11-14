@@ -92,10 +92,16 @@ cepheus 分支（自 master 的 nuwa v0.2.4 定版切出，UI 层零丢失——
 logo/vbmeta 全部写入，recovery 日志 `install: Ran { wipe_cache: false }`。
 这两项原先报 `no A/B phone` 与 `open /dev/block/by-name/super`，现已修复。
 
-**Wi-Fi 待办**：驱动内建在 XTurbo 内核，但 WLAN 固件靠 icnss QMI 服务链
-（cnss-daemon / wcnss-service / pd-mapper / per_mgr）下载，recovery 尚未拉起这条链；
-`wlan_mac.bin` 并非必需（真系统同样没有它，`wlan0` 照样起来），
-`qca_cld3_wlan.ko` 是给旧官方内核编的，不应加载。
+**Wi-Fi 未可用，卡点已定位到内核**：真系统那条 QMI 服务链已经拉起
+（补上了 recovery 缺的 `vndservicemanager`，`binder -22` 从每秒一次降到零），
+`adsp` 与 `modem` 两个电源域都能稳定 ONLINE 且不重启整机，QMI 服务 74
+（`msm/adsp/audio_pd`）与 180（`msm/modem/wlan_pd`）都已建立。
+剩下的一环在内核里：`ipa` 驱动 probe 在 0.36 s 因 `smp2p clk resp` 未就绪被 defer，
+之后不再重试、也不支持重新绑定，于是 `ipacm` 卡住 → 收不到 `wlan_pd` 的 indication
+→ `icnss_qmi` 不握手 → 没有 `wlan0`。这需要改内核的 probe 顺序或驱动，不在
+recovery 用户态能解决的范围。驱动本身内建，`[wlan] modules` 已清空
+（vendor 的 `.ko` 是旧官方内核编的，内核拒绝加载）；`wlan_mac.bin` 已去掉
+（真系统同样没有它）。
 
 **工程进展**（2026-11-14，已完成）：
 

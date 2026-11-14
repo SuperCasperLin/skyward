@@ -122,6 +122,14 @@ pub struct Wlan {
     pub firmware: Vec<Firmware>,
     /// The network interface the driver makes.
     pub interface: String,
+    /// Power domains' devices the recovery holds open, on a phone whose
+    /// WLAN chip is started by them: opening one is how the kernel is asked
+    /// to boot the subsystem behind it, and holding it open is what keeps
+    /// that subsystem running. The recovery does not start them otherwise,
+    /// so the chip never appears. They are held in the order written: the
+    /// services a subsystem publishes are what the next one is waited on.
+    #[serde(default)]
+    pub subsys_devices: Vec<String>,
     /// The phone's own wpa_supplicant.
     pub supplicant: String,
     /// Directories for its LD_LIBRARY_PATH, searched in order and before
@@ -403,6 +411,25 @@ pub struct Service {
     /// can still read and remove it.
     #[serde(default)]
     pub user: Option<String>,
+    /// How long the program is given to settle before the next one starts,
+    /// in milliseconds. Init starts a class' services all at once and lets
+    /// them find each other; a recovery starts them one by one, so a
+    /// service with nothing to say it is ready — a directory other services
+    /// then register with, such as the phone's vendor service directory —
+    /// is given this long to listen first.
+    #[serde(default)]
+    pub settle_ms: Option<u64>,
+    /// Whether the recovery goes on without it when it cannot be started.
+    /// A service the whole recovery depends on — the key service, the
+    /// directory they register with — is left as it is, and one that only
+    /// one feature needs, the WLAN's chain say, does not take the rest of
+    /// the recovery down with it.
+    #[serde(default)]
+    pub optional: bool,
+    /// Whether it starts only after the power domains of `[wlan]` are up,
+    /// where it needs a service one of those subsystems publishes.
+    #[serde(default)]
+    pub after_domains: bool,
     /// Its group and then the others it is in, as init's group line names
     /// them.
     #[serde(default)]

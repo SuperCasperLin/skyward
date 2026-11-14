@@ -38,27 +38,62 @@ const CAPABILITY_VERSION_3: u32 = 0x2008_0522;
 ///
 /// `libraries` is a directory of shared libraries every one of them may
 /// need, searched after whatever it names itself.
-pub fn start(services: &[Service], libraries: Option<&Path>) -> Result<()> {
+/// Which round a service is started in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    /// Before the `[wlan]` power domains are asked for.
+    BeforeDomains,
+    /// After they are up, for programs that need a service one of their
+    /// subsystems publishes.
+    AfterDomains,
+}
+
+pub fn start(services: &[Service], libraries: Option<&Path>, when: When) -> Result<()> {
     let known = ueventd::accounts(&ueventd::PASSWD_FILES.iter().chain(&ueventd::GROUP_FILES).copied().collect::<Vec<_>>());
     for s in services {
-        if !Path::new(&s.path).is_file() {
-            bail!("{} is missing; is its partition mounted?", s.path);
-        }
-        let mut s = s.clone();
-        if let Some(dir) = libraries {
-            s.libraries.push(dir.to_string_lossy().into_owned());
-        }
-        let who = Credentials::of(&s, &known)?;
-        if s.oneshot {
-            let status = command(&s, &who).status().with_context(|| format!("run {}", s.path))?;
-            ensure!(status.success(), "{} {} ended: {status}", s.path, s.args.join(" "));
-            skyward_sys::kmsg(&format!("ran {} {}", s.path, s.args.join(" ")))?;
+        // A program that needs a service a subsystem publishes starts in
+        // the second round, once those subsystems are up.
+        if s.after_domains != (when == When::AfterDomains) {
             continue;
         }
-        let waiting = s.clone();
-        let name = Path::new(&s.path).file_name().map_or_else(|| s.path.clone(), |n| n.to_string_lossy().into_owned());
-        thread::Builder::new().name(name).spawn(move || supervise(&s, &who)).context("start a supervising thread")?;
-        ready(&waiting)?;
+        if let Err(e) = start_one(s, libraries, &known) {
+            // A service only one feature needs does not take the rest of
+            // the recovery down with it.
+            if s.optional {
+                skyward_sys::kmsg(&format!("{} was not started, and the recovery goes on without it: {e:#}", s.path))?;
+                continue;
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// Start one service and, where it says how, wait until it is ready.
+fn start_one(s: &Service, libraries: Option<&Path>, known: &std::collections::HashMap<String, u32>) -> Result<()> {
+    if !Path::new(&s.path).is_file() {
+        bail!("{} is missing; is its partition mounted?", s.path);
+    }
+    let mut s = s.clone();
+    if let Some(dir) = libraries {
+        s.libraries.push(dir.to_string_lossy().into_owned());
+    }
+    let who = Credentials::of(&s, known)?;
+    if s.oneshot {
+        let status = command(&s, &who).status().with_context(|| format!("run {}", s.path))?;
+        ensure!(status.success(), "{} {} ended: {status}", s.path, s.args.join(" "));
+        skyward_sys::kmsg(&format!("ran {} {}", s.path, s.args.join(" ")))?;
+        return Ok(());
+    }
+    let waiting = s.clone();
+    let name = Path::new(&s.path).file_name().map_or_else(|| s.path.clone(), |n| n.to_string_lossy().into_owned());
+    thread::Builder::new().name(name).spawn(move || supervise(&s, &who)).context("start a supervising thread")?;
+    ready(&waiting)?;
+    // A service with no ready signal of its own — the vendor service
+    // directory, say — is given a moment to listen before the ones
+    // that will use it start.
+    if let Some(ms) = waiting.settle_ms {
+        thread::sleep(std::time::Duration::from_millis(ms));
     }
     Ok(())
 }

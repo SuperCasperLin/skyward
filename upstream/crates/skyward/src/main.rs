@@ -280,7 +280,7 @@ fn main() -> Result<()> {
             let props = skyward_info::installed_props(booted_slot()?.suffix())?;
             let mut services = DeviceConfig::load(&config)?.services;
             services.retain(|s| s.runs_on(&props));
-            services::start(&services, secure::libraries()?.as_deref())?;
+            services::start(&services, secure::libraries()?.as_deref(), services::When::BeforeDomains)?;
             loop {
                 std::thread::park();
             }
@@ -546,8 +546,78 @@ fn bring_up(cfg: &DeviceConfig, slot: Option<skyward_vab::Slot>) -> Result<()> {
     if let Some(dir) = &libraries {
         skyward_sys::kmsg(&format!("the phone's own libraries are at {}", dir.display()))?;
     }
-    services::start(&services, libraries.as_deref())?;
+    services::start(&services, libraries.as_deref(), services::When::BeforeDomains)?;
+    // A phone whose WLAN chip's firmware is loaded by a subsystem the
+    // recovery does not start itself: opening the power domain's device is
+    // how the kernel is asked to boot it, and holding it open keeps it up.
+    // The services above register with the QMI router first, since the
+    // subsystem comes up expecting to be listened for.
+    if let Some(wlan) = &cfg.wlan {
+        if !wlan.subsys_devices.is_empty() {
+            hold_power_domains(&wlan.subsys_devices)?;
+        }
+    }
+    // What needed a service one of those subsystems publishes, the data
+    // path's own among them.
+    services::start(&services, libraries.as_deref(), services::When::AfterDomains)?;
     agree_on_the_notes_key(&registering)
+}
+
+/// Hold each power domain's device open for the rest of the run, in the
+/// order written, which is what asks the kernel to boot the subsystem
+/// behind it and keeps that subsystem from being shut down again. The chip
+/// driver waits for one after another, so each is given a moment to publish
+/// its services before the next is asked for.
+///
+/// A subsystem that stops on its own is not allowed to take the whole
+/// recovery with it: the machine is not restarted over it, as the phone's
+/// own system does, since a recovery that restarts is no recovery at all.
+#[cfg(target_os = "android")]
+fn hold_power_domains(devices: &[String]) -> Result<()> {
+    let restarts = "/sys/module/subsystem_restart/parameters/disable_restart_work";
+    if let Err(e) = std::fs::write(restarts, "1") {
+        let _ = skyward_sys::kmsg(&format!("a subsystem that stops may restart the machine: {e:#}"));
+    }
+    restart_related_only();
+    for device in devices {
+        match std::fs::File::open(device) {
+            Ok(file) => {
+                // Kept open to the end: closing it would ask the kernel to
+                // shut the subsystem down.
+                std::mem::forget(file);
+                skyward_sys::kmsg(&format!("{device} is held open, so its subsystem stays up"))?;
+            }
+            // A phone that has this configured but no such device is a
+            // fault of that configuration, not of the recovery: say so and
+            // go on.
+            Err(e) => skyward_sys::kmsg(&format!("{device} could not be held open: {e:#}"))?,
+        }
+        // The QMI services of the subsystem just asked for take a moment to
+        // appear, and the ones the next subsystem publishes are waited on.
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
+    Ok(())
+}
+
+/// Have each subsystem that stops restart only what depends on it, not the
+/// whole machine. A recovery that restarts is no recovery at all, and a
+/// subsystem the phone's own system keeps running for years may stop here
+/// for want of a service it expects — the machine should not be taken down
+/// over that.
+#[cfg(target_os = "android")]
+fn restart_related_only() {
+    let base = std::path::Path::new("/sys/bus/platform/devices");
+    let Ok(entries) = std::fs::read_dir(base) else { return };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let Ok(inner) = std::fs::read_dir(&dir) else { continue };
+        for sub in inner.flatten() {
+            let level = sub.path().join("restart_level");
+            if level.is_file() {
+                let _ = std::fs::write(&level, "RELATED");
+            }
+        }
+    }
 }
 
 /// Give each file the phone's own init hands over as it boots to the
