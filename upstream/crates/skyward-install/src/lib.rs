@@ -191,6 +191,9 @@ pub enum Refusal {
     Image,
     /// An update package that is not for A/B phones; the type it names.
     NotAb(String),
+    /// A package or a piece of work that needs two slots, on a phone that
+    /// has none: installing a second system or flashing a partition image.
+    NoAbPhone,
     /// A package in misc that does not say it erases the phone for good;
     /// the type it names.
     NotBrick(String),

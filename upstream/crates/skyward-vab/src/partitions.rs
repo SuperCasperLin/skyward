@@ -36,8 +36,19 @@ pub fn mount_point(base: &str) -> PathBuf {
     }
 }
 
+/// The device holding super, where a phone's configuration names one of
+/// its own: on a non-A/B phone the logical partitions live in the physical
+/// `system` partition, and there is no `super` link to find. The recovery
+/// sets this once as it starts; the default stays `super`, as A/B phones
+/// name it.
+static SUPER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_super_device(name: &str) {
+    let _ = SUPER.set(by_name(name));
+}
+
 fn super_device() -> PathBuf {
-    by_name("super")
+    SUPER.get().cloned().unwrap_or_else(|| by_name("super"))
 }
 
 /// A partition's device, by the name the phone's own table gives it.
@@ -108,6 +119,17 @@ fn base<'a>(p: &'a Partition, suffix: &str) -> &'a str {
         &p.name[..]
     } else {
         &p.name[..p.name.len() - suffix.len()]
+    }
+}
+
+/// A phone without A/B slots keeps its logical partitions under no suffix
+/// and its metadata in slot 0. Every function that asks which partitions a
+/// phone has takes either a `Slot` (the A/B phones) or `None` (one that has
+/// no slots), and reads the same two things from either.
+fn geometry(slot: impl Into<Option<Slot>>) -> (&'static str, u32) {
+    match slot.into() {
+        Some(s) => (s.suffix(), s.number()),
+        None => ("", 0),
     }
 }
 
@@ -233,16 +255,18 @@ fn mount_mapped(p: &Partition, device: PathBuf, slot: Slot) -> Result<Mounted> {
 
 /// The base names of the slot's logical partitions (such as `system`,
 /// `vendor`), in the order super lists them, whether or not they are mounted.
-pub fn slot_bases(slot: Slot) -> Result<Vec<String>> {
-    let md = skyward_lp::read(&super_device(), slot.number())?;
-    Ok(slot_partitions(&md, slot.suffix()).into_iter().map(|p| base(p, slot.suffix()).to_string()).collect())
+pub fn slot_bases(slot: impl Into<Option<Slot>>) -> Result<Vec<String>> {
+    let (suffix, number) = geometry(slot);
+    let md = skyward_lp::read(&super_device(), number)?;
+    Ok(slot_partitions(&md, suffix).into_iter().map(|p| base(p, suffix).to_string()).collect())
 }
 
 /// The slot's logical partitions by base name with the bytes each holds, in
 /// the order super lists them.
-pub fn slot_sizes(slot: Slot) -> Result<Vec<(String, u64)>> {
-    let md = skyward_lp::read(&super_device(), slot.number())?;
-    Ok(slot_partitions(&md, slot.suffix()).into_iter().map(|p| (base(p, slot.suffix()).to_string(), bytes(p))).collect())
+pub fn slot_sizes(slot: impl Into<Option<Slot>>) -> Result<Vec<(String, u64)>> {
+    let (suffix, number) = geometry(slot);
+    let md = skyward_lp::read(&super_device(), number)?;
+    Ok(slot_partitions(&md, suffix).into_iter().map(|p| (base(p, suffix).to_string(), bytes(p))).collect())
 }
 
 /// One of the slot's logical partitions mapped whole under a name of its
@@ -257,13 +281,14 @@ pub struct Whole {
 
 /// Map the slot's logical partition `base_name` whole as `name`, read-only
 /// or not, while no update snapshot is outstanding.
-pub fn map_whole(slot: Slot, base_name: &str, name: &str, readonly: bool) -> Result<Whole> {
+pub fn map_whole(slot: impl Into<Option<Slot>>, base_name: &str, name: &str, readonly: bool) -> Result<Whole> {
     ensure_no_snapshot()?;
+    let (suffix, number) = geometry(slot);
     let super_dev = super_device();
-    let md = skyward_lp::read(&super_dev, slot.number())?;
+    let md = skyward_lp::read(&super_dev, number)?;
     let devices = block_devices(&md, &super_dev)?;
-    let full = format!("{base_name}{}", slot.suffix());
-    let p = slot_partitions(&md, slot.suffix()).into_iter().find(|p| p.name == full).with_context(|| format!("super holds no {full}"))?;
+    let full = format!("{base_name}{suffix}");
+    let p = slot_partitions(&md, suffix).into_iter().find(|p| p.name == full).with_context(|| format!("super holds no {full}"))?;
     let device = dm::create(name, &targets(p, &devices), readonly)?;
     Ok(Whole { name: name.into(), device, size: bytes(p) })
 }
@@ -287,13 +312,14 @@ pub struct SlotMaps {
 /// at /dev/block/mapper/<name>; while no update snapshot is outstanding.
 /// One the recovery has mapped read-only already is made writable where
 /// it is, in use or not.
-pub fn map_slot(slot: Slot) -> Result<SlotMaps> {
+pub fn map_slot(slot: impl Into<Option<Slot>>) -> Result<SlotMaps> {
     ensure_no_snapshot()?;
+    let (suffix, number) = geometry(slot);
     let super_dev = super_device();
-    let md = skyward_lp::read(&super_dev, slot.number())?;
+    let md = skyward_lp::read(&super_dev, number)?;
     let devices = block_devices(&md, &super_dev)?;
     let mut maps = SlotMaps::default();
-    for p in slot_partitions(&md, slot.suffix()) {
+    for p in slot_partitions(&md, suffix) {
         if let Err(e) = map_writable(p, targets(p, &devices), &mut maps) {
             return Err(match unmap_slot(&maps) {
                 Ok(()) => e,
@@ -333,24 +359,31 @@ pub fn unmap_slot(maps: &SlotMaps) -> Result<()> {
 /// name (such as `system` or `vendor`): through its snapshot where the slot
 /// reads through an update's snapshots, from the snapshot already mapped
 /// where it was only unmounted.
-pub fn mount_one(slot: Slot, base_name: &str) -> Result<Mounted> {
+pub fn mount_one(slot: impl Into<Option<Slot>>, base_name: &str) -> Result<Mounted> {
+    let slot = slot.into();
+    let (suffix, number) = (crate::suffix(slot), crate::metadata_slot(slot));
     let super_dev = super_device();
-    let md = skyward_lp::read(&super_dev, slot.number())?;
+    let md = skyward_lp::read(&super_dev, number)?;
     let devices = block_devices(&md, &super_dev)?;
-    let name = format!("{base_name}{}", slot.suffix());
-    let p = slot_partitions(&md, slot.suffix())
+    let name = format!("{base_name}{suffix}");
+    let p = slot_partitions(&md, suffix)
         .into_iter()
         .find(|p| p.name == name)
         .with_context(|| format!("super holds no {name}"))?;
-    let snaps = Snapshots::lock(true)?;
+    // Update snapshots belong to A/B phones; one without slots has none to
+    // read through, and its partition is mapped straight from super.
+    let snaps = match slot {
+        Some(s) => Snapshots::lock(true)?.filter(|snaps| snaps.needed(s).unwrap_or(false)),
+        None => None,
+    };
     let status = match &snaps {
-        Some(s) if s.needed(slot)? => s.live(p)?.map(|status| (s, status)),
-        _ => None,
+        Some(s) => s.live(p)?.map(|status| (s, status)),
+        None => None,
     };
     match status {
-        Some(_) if dm::status(&name)?.is_some() => mount_mapped(p, Path::new("/dev/block").join(dm_node(&name)?), slot),
-        Some((s, status)) => mount_snapshot(s, &md, &devices, p, &status, slot),
-        None => map_and_mount(p, &devices, slot.suffix()),
+        Some(_) if dm::status(&name)?.is_some() => mount_mapped(p, Path::new("/dev/block").join(dm_node(&name)?), slot.expect("a snapshot reads through on A/B")),
+        Some((s, status)) => mount_snapshot(s, &md, &devices, p, &status, slot.expect("a snapshot reads through on A/B")),
+        None => map_and_mount(p, &devices, suffix),
     }
 }
 
@@ -376,8 +409,9 @@ fn unmap(name: &str, point: &Path) -> Result<()> {
 /// its device-mapper device. One that reads through a snapshot is only
 /// unmounted: its snapshot stays mapped, for its merge to go on and for it
 /// to be mounted again.
-pub fn unmount_one(slot: Slot, base_name: &str) -> Result<()> {
-    let name = format!("{base_name}{}", slot.suffix());
+pub fn unmount_one(slot: impl Into<Option<Slot>>, base_name: &str) -> Result<()> {
+    let (suffix, _) = geometry(slot);
+    let name = format!("{base_name}{suffix}");
     let point = mount_point(base_name);
     if !snapshots::is_snapshot(&name)? {
         return unmap(&name, &point);
@@ -419,8 +453,9 @@ pub fn mounted_partitions(suffix: &str) -> Result<Vec<Mounted>> {
 /// whose mount point is in `busy` still has files in use; it only leaves
 /// the tree, and those files and its device stay until let go. /metadata
 /// stays mounted for the update.
-pub fn release_partitions(slot: Slot, busy: &[PathBuf]) -> Result<()> {
-    for m in mounted_partitions(slot.suffix())?.into_iter().rev() {
+pub fn release_partitions(slot: impl Into<Option<Slot>>, busy: &[PathBuf]) -> Result<()> {
+    let (suffix, _) = geometry(slot);
+    for m in mounted_partitions(suffix)?.into_iter().rev() {
         if busy.contains(&m.mount_point) {
             mount::umount_detach_over(&m.mount_point)?;
         } else {
@@ -434,10 +469,11 @@ pub fn release_partitions(slot: Slot, busy: &[PathBuf]) -> Result<()> {
 /// Undo `mount_partitions`: unmount the slot's partitions where their own
 /// device is what shows, remove their device-mapper devices, and unmount
 /// /metadata.
-pub fn unmount_partitions(slot: Slot) -> Result<()> {
-    let md = skyward_lp::read(&super_device(), slot.number())?;
-    for p in slot_partitions(&md, slot.suffix()).into_iter().rev() {
-        unmap(&p.name, &mount_point(base(p, slot.suffix())))?;
+pub fn unmount_partitions(slot: impl Into<Option<Slot>>) -> Result<()> {
+    let (suffix, number) = geometry(slot);
+    let md = skyward_lp::read(&super_device(), number)?;
+    for p in slot_partitions(&md, suffix).into_iter().rev() {
+        unmap(&p.name, &mount_point(base(p, suffix)))?;
     }
     let metadata = Path::new(METADATA);
     let metadata_dev = devnum(Path::new(BY_NAME).join("metadata"))?;

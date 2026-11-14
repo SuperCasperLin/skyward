@@ -718,6 +718,12 @@ fn recovery() -> Result<()> {
             bcb::clear(&misc)?;
         }
         let cfg = DeviceConfig::load(Path::new("/").join(ramdisk::CONFIG))?;
+        // A non-A/B phone keeps super in a partition of its own name; tell
+        // the partition mapping once, so every path that reads it — the
+        // install's as much as the boot's — finds the same device.
+        if let Some(name) = cfg.partitions.super_device.as_deref() {
+            skyward_vab::set_super_device(name);
+        }
         skyward_sys::kmsg(&format!(
             "{} {} recovery up, misc command {:?} args {:?}, asking for {:?}",
             cfg.device.codename,

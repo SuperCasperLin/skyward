@@ -18,6 +18,18 @@
   一律降级为 `Unavailable`；真加密设备会在取密钥时得到明确报错，而不是卡在启动探测。
 - **无 FBE 时主动绑定 `/sdcard`**：`open_without_credential` 在哨兵缺失时调用
   `show_owner_storage()`，否则没有用户需要解锁 → 共享存储永远不显示 → MTP 连不上存储。
+- **non-A/B 机型的备份、恢复与卡刷包安装**。`current_slot()` 本就返回
+  `Option<Slot>`，但十余处调用把 `None` 当成 `not an A/B phone` 致命错误。
+  现把 `skyward-vab::partitions` 的 8 个分区 API 参数改为
+  `impl Into<Option<Slot>>`（`From<T> for Option<T>` 让所有 A/B 调用点原样不动），
+  内部统一 `suffix=""` + metadata 槽 0；`backup.rs` / `ui.rs` / `partwork.rs` /
+  `relabel.rs` / `run.rs` 的报错点改为接受 `Option<Slot>`。
+- **`super` 设备按配置解析**：非 A/B 机型的逻辑分区藏在物理 `system` 分区，
+  没有 `by-name/super` 链接。`skyward-vab` 增加 `set_super_device()`（crate 级
+  `OnceLock`），主程序加载配置后设置一次，10 处内部调用全部生效；未配置时仍回退
+  `super`。修了卡刷报 `open /dev/block/by-name/super: No such file or directory`。
+- A/B 专有的「装第二系统 / OTA 更新」在无槽位设备上返回新增的
+  `Refusal::NoAbPhone` 中文提示；「刷分区镜像到槽位」保持 A/B 要求。
 
 ### 修复
 
@@ -45,6 +57,17 @@
 电脑文件资源管理器连上存储；许可页简/繁/英三语文案无小方框、版式正常。
 日志证据：`fsck` 状态 0 → `userdata` 以 f2fs 直挂 `/data` → 无待解锁用户；
 `/data` 与 `/sdcard` 同为 `/dev/block/sda31`（无 dm 层）。
+
+`composite-nonab-fix2.img`（sha256 `b9389a29358e2584`）：**备份通过**；
+5.26 GB 的 XTurbo 卡刷包 `install: a zip with an install script` → 脚本 patch 完
+system/vendor/boot/dtbo/logo/vbmeta → `exit status: 0` → `install: Ran { wipe_cache: false }`，
+**卡刷完整通过**（写 system 镜像约 3 分钟，期间停在 `Patching system image...` 属正常）。
+测试：vab 16/16、install 122/122、crypto 50/50，ui 357/1（已知环境限制）。
+
+**Wi-Fi 仍未可用**：真系统对照确认驱动内建在 XTurbo 内核、`wlan_mac.bin` 并非必需，
+固件靠 icnss QMI 服务链（cnss-daemon / wcnss-service / pd-mapper / per_mgr）下载，
+recovery 尚未拉起这条链；`qca_cld3_wlan.ko` 是给旧官方内核编的，`finit_module`
+返回 `ENOKEY`，不应加载。下一轮补齐服务链后再验收。
 
 ## [SW-v0.2.0-cepheus-v0.1.0] — 2026-11-14
 

@@ -268,6 +268,14 @@ adb shell "sha256sum /system/bin/recovery"     # 应等于本地 skyward 二进�
 > 会把 UTF-8 中文变乱码；**绝不能对已子集的字体再子集**（字形二次丢失）。脚本会逐字
 > 自检并打印缺字，缺字时以非零状态退出。
 
+> **Wi-Fi 先确认驱动是不是内建的**（cepheus 的教训）：`ls /sys/module/wlan/parameters`
+> 有内容且 `lsmod` 里没有 wlan 模块 → 驱动编进内核，`[wlan].modules` 应留空，
+> 加载 vendor 的 `.ko` 只会因 vermagic/签名不符报 `ENOKEY`。此时 `wlan0` 不出现多半是
+> **固件下载服务链没起**：真系统 dmesg 里找 `icnss_qmi: QMI Server Connected` /
+> `WLAN FW is ready`，对应 `cnss-daemon` / `wcnss-service` / `pd-mapper` / `per_mgr`
+> 要照 init rc 补进 `[[service]]`。另外 `wlan_mac.bin` 常常不是必需的（ini 里已有
+> 硬编码 `Intf0MacAddress`），别为一个缺失的 MAC 文件卡住整条 `place()` 流程。
+
 ### 5.3 验收清单（照着逐项打勾）
 
 | 项 | 判定方式 | 不通过先查 |
@@ -349,6 +357,9 @@ $A shell "SKYWARD_FONT_DIR=/tmp/fonts /tmp/skyward-ui-test 2>&1 | tail -20"
 | 能进界面但 `/data` 挂不上 | 先确认是否真的加密（见 5.3 的「先查加密状态」）；加密机器才查 TEE 五件套缺一个或 `ready_*` 顺序错、HAL 路径、`prop.default` |
 | 解密页直接完成但电脑连不上存储 / 文件管理器空 | 无 FBE 设备没有用户要解锁，`show_owner_storage()` 没被调用，`/sdcard` 未绑定；在 `open_without_credential` 里哨兵缺失时主动绑定 |
 | 换了 ramdisk 后卡 logo | bootimg header 的 id（sha1 @576）由 `skyward-pack` 按 kernel+ramdisk 重算；必须从 `build.sh pack` 产物出发只覆盖 kernel 区，不能在已刷镜像上改 ramdisk 而沿用旧 id，abl 会拒绝启动 |
+| 备份 / 卡刷报 `no A/B phone` | `current_slot()` 返回 `Option<Slot>`，非 A/B 机型是 `None`，不是错误。检查每处 `current_slot()?.context(...)?`，以及 `skyward-vab` 的分区 API 是否接受 `impl Into<Option<Slot>>`（内部用 `suffix=""` + metadata 槽 0） |
+| 卡刷报 `open /dev/block/by-name/super` | 非 A/B 机型的逻辑分区藏在物理 `system` 分区，没有 `super` 链接。配置 `[partitions] super_device` 必须在启动时通过 `skyward_vab::set_super_device()` 设置一次；`skyward-vab` 内部 10 处 `super_device()` 都读它，不能只有启动路径用配置 |
+| Wi-Fi 连不上 | `[wlan].modules` 芯片型号不对；固件/ MAC 路径不对（注意 `persist` 分区）。**另见下方「先确认驱动是不是内建的」**：内建驱动不需要 `.ko`，固件可能靠 QMI 服务链下载 |
 | 触摸完全没反应 | `[modules].load` 没加载触摸驱动；`[[service]]` 没起；`[[owners]]` 权限没给；`sources` 指错分区 |
 | 背光不变 / AOD 不亮 | `/sys/class/backlight` 下没有 `panel0-backlight` 且枚举回退不对（`skyward/src/ui.rs`） |
 | 无震动 | `[haptics]` 的 `resonance` 节点、`click` 波形编号与本机驱动不符 |

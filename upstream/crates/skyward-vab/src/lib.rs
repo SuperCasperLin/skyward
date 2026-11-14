@@ -11,7 +11,7 @@ pub mod snapshots;
 
 pub use partitions::{
     by_name, check_merge, map_slot, map_whole, mount_dynamic, mount_one, mount_partitions, mount_point, mounted_partitions,
-    release_partitions, slot_bases, slot_sizes, snapshots_mapped, start_merge, unmap_slot, unmap_whole, unmount_one,
+    release_partitions, set_super_device, slot_bases, slot_sizes, snapshots_mapped, start_merge, unmap_slot, unmap_whole, unmount_one,
     unmount_partitions, Mounted, Mounts, SlotMaps, Whole,
 };
 pub use snapshots::Merge;
@@ -78,6 +78,19 @@ pub fn current_slot() -> Result<Option<Slot>> {
         None => Ok(None),
         Some(s) => Slot::from_suffix(&s).map(Some).ok_or_else(|| anyhow!("slot suffix {s:?}")),
     }
+}
+
+/// The suffix of the booted slot, empty on a phone without A/B slots.
+/// Everything that names a partition by its slot takes this rather than a
+/// `Slot`, so one that has no slots still finds its unsuffixed partitions.
+pub fn suffix(slot: Option<Slot>) -> &'static str {
+    slot.map(|s| s.suffix()).unwrap_or("")
+}
+
+/// The metadata copy in super the booted slot reads, 0 on a phone without
+/// A/B slots.
+pub fn metadata_slot(slot: Option<Slot>) -> u32 {
+    slot.map(|s| s.number()).unwrap_or(0)
 }
 
 /// Virtual A/B update phase as libsnapshot records it. Anything but `None`

@@ -486,7 +486,7 @@ fn install_system(ctx: &Context, contents: &skyward_systems::package::Contents) 
     if let Some(other) = skyward_systems::install::state()?.system {
         return refused(Refusal::SystemInstalled(other.name));
     }
-    let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+    let slot = skyward_vab::current_slot()?.context("installing a second system needs A/B slots")?;
     let room = skyward_systems::install::room_now(slot)?;
     let sizes = skyward_systems::install::sizes(contents.least(), room);
     if sizes.is_empty() {
@@ -577,7 +577,9 @@ fn describe(package: &Package) -> String {
 }
 
 fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Result<Done> {
-    let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+    let Some(slot) = skyward_vab::current_slot()? else {
+        return Ok(Done::Decided(Outcome::Refused(Refusal::NoAbPhone)));
+    };
     if let Err(refusal) = package::check(update, &phone(slot)?) {
         return Ok(Done::Decided(Outcome::Refused(refusal)));
     }
@@ -860,10 +862,14 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
             Ok(other) => bail!("a script waiting to be agreed to was told {other:?}"),
         }
     }
-    let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+    // A phone without A/B slots maps its logical partitions under no
+    // suffix, in metadata slot 0. The recovery it keeps is a single
+    // partition rather than one per slot, so there is none to hold or
+    // write back here.
+    let slot = skyward_vab::current_slot()?;
     extract_script()?;
     shell_at_sbin()?;
-    let kept = hold(ctx, slot)?;
+    let kept = match slot { Some(s) => hold(ctx, s)?, None => None };
     installed_boot_set()?;
     detach_once(ctx)?;
     // While an update is in flight, the slot's partitions in super are its

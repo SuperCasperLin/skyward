@@ -8,7 +8,7 @@ recovery 变成**原生支持 data 解密**的 Skyward。两个机型各走一�
 | 机型 | 分支 | 当前版本 | 状态 |
 |---|---|---|---|
 | 小米 13 Pro（`nuwa`） | `master` | `SW-v0.2.0-nuwa-v0.2.4` | **完整可用**：解密 / Wi-Fi / 备份 / AOD / 锁屏全验证 |
-| 小米 9（`cepheus`） | `cepheus` | `SW-v0.2.0-cepheus-v0.1.0`（工程中） | UI / 触摸 / AOD / 锁屏 / 解密 / 文件管理 / MTP 全部真机验证 ✓（同版本优化，尚未发版） |
+| 小米 9（`cepheus`） | `cepheus` | `SW-v0.2.0-cepheus-v0.1.0`（工程中） | UI / 触摸 / AOD / 锁屏 / 解密 / 文件管理 / MTP / 备份 / 卡刷包安装全部真机验证 ✓；Wi-Fi 待补 QMI 服务链（同版本优化，尚未发版） |
 
 <p>
   <img src="docs/images/decrypt-dark.png" width="24%" alt="解密 data">
@@ -86,6 +86,16 @@ cepheus 分支（自 master 的 nuwa v0.2.4 定版切出，UI 层零丢失——
 **解密已验证**（真机，2026-11-14，`composite-plain-data4.img`）：解密页直接完成、
 文件管理显示真实 `/data` 目录、`/sdcard` 可见 `DCIM`/`Download` 等、电脑文件资源管理器
 连上存储。日志显示 `fsck` 状态 0、`userdata` 以 f2fs 直挂 `/data`、无待解锁用户。
+
+**备份与卡刷已验证**（真机，2026-11-14，`composite-nonab-fix2.img`）：备份通过；
+5.26 GB 的 XTurbo 卡刷包脚本完整跑完（`exit status: 0`），system/vendor/boot/dtbo/
+logo/vbmeta 全部写入，recovery 日志 `install: Ran { wipe_cache: false }`。
+这两项原先报 `no A/B phone` 与 `open /dev/block/by-name/super`，现已修复。
+
+**Wi-Fi 待办**：驱动内建在 XTurbo 内核，但 WLAN 固件靠 icnss QMI 服务链
+（cnss-daemon / wcnss-service / pd-mapper / per_mgr）下载，recovery 尚未拉起这条链；
+`wlan_mac.bin` 并非必需（真系统同样没有它，`wlan0` 照样起来），
+`qca_cld3_wlan.ko` 是给旧官方内核编的，不应加载。
 
 **工程进展**（2026-11-14，已完成）：
 

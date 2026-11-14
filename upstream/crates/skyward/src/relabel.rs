@@ -4,7 +4,6 @@
 
 use anyhow::{ensure, Context, Result};
 use skyward_files::Relabeling;
-use skyward_vab::Slot;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
@@ -41,9 +40,9 @@ impl std::error::Error for Unmounted {}
 /// The installed system's rules for labeling files, from each partition of
 /// `slot` that keeps some: every one of those partitions the slot has must
 /// be mounted, and the system's own are always there.
-pub fn rule_files(slot: Slot) -> Result<Vec<PathBuf>> {
+pub fn rule_files(slot: Option<skyward_vab::Slot>) -> Result<Vec<PathBuf>> {
     let bases = skyward_vab::slot_bases(slot)?;
-    let mounted: Vec<PathBuf> = skyward_vab::mounted_partitions(slot.suffix())?.into_iter().map(|m| m.mount_point).collect();
+    let mounted: Vec<PathBuf> = skyward_vab::mounted_partitions(skyward_vab::suffix(slot))?.into_iter().map(|m| m.mount_point).collect();
     let mut found = Vec::new();
     for (base, file) in RULES {
         if !bases.iter().any(|b| b == base) {
