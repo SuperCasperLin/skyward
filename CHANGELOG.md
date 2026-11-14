@@ -64,22 +64,30 @@ system/vendor/boot/dtbo/logo/vbmeta → `exit status: 0` → `install: Ran { wip
 **卡刷完整通过**（写 system 镜像约 3 分钟，期间停在 `Patching system image...` 属正常）。
 测试：vab 16/16、install 122/122、crypto 50/50，ui 357/1（已知环境限制）。
 
-**Wi-Fi 仍未可用，但已推进到内核层**（同版本优化内继续）：
-- 拉起了真系统那条 QMI 服务链，并补上了 recovery 缺的 **`vndservicemanager`**
-  （vendor 服务目录的守护进程；没有它，`pm-service`/`cnss-daemon` 每次注册都
-  `binder: transaction failed -22`，一秒一次刷屏 442 次）；
-- 用「打开 `/dev/subsys_*` 设备节点」触发 PIL 启动电源域，`adsp` 与 `modem` 都能
-  **稳定 ONLINE 且不重启整机**（`disable_restart_work=1` + 各子系统
-  `restart_level=RELATED`）；QMI 服务 74（`msm/adsp/audio_pd`）与 180
-  （`msm/modem/wlan_pd`）都已建立，audio_pd 的 indication 正常到达；
-- 驱动内建在 XTurbo 内核，`[wlan] modules` 已清空（vendor 的 `.ko` 是旧官方内核编的，
-  `finit_module` 返回 `ENOKEY`）；`wlan_mac.bin` 条目去掉（真系统同样没有它）；
-- **剩下的卡点在内核**：`ipa` 驱动 probe 在 0.36 s 时因 `smp2p clk resp` 未就绪被
-  `-EPROBE_DEFER`，之后**不再重试**，而这个 4.14 驱动也不支持 unbind/bind
-  （`sysfs: cannot create duplicate filename '/class/ipa'`）。IPA 不就绪 →
-  `ipacm` 卡在 `ipa3_ioctl` → 没有 `QMI_IPA_INIT_MODEM_DRIVER_REQ` →
-  收不到 `wlan_pd` 的 indication → `icnss_qmi` 不握手 → 无 `wlan0`。
-  解开它需要改内核的 probe 顺序或驱动，超出 recovery 用户态范围。
+**Wi-Fi 仍未可用，但已把整条链推到它的边界**（同版本优化内继续）：
+- 拉起了真系统那条 QMI 服务链，补上 recovery 缺的 **`vndservicemanager`**
+  （没有它，`pm-service`/`cnss-daemon` 每次注册都 `binder: transaction failed -22`，
+  一秒一次刷屏 442 次）与 **`tftp_server`**（modem 运行时取文件的 QMI 文件服务，
+  必须在 modem 之前监听）；
+- **`write /dev/ipa 1` 是 IPA 的官方开关**（`/vendor/etc/init/ipa_fws.rc` 的
+  `on early-boot` 正是这么写的）。此前误判为「`ipa` probe 被 defer 且不重试、只能改内核」，
+  实际写这一个 1 之后，IPA 主驱动 **2.9 s 完成初始化**，并由驱动自己把 `ipa_fws`
+  的固件加载起来（`Brought out of reset`，ONLINE），**不再重启整机**；
+- 电源域按「打开 `/dev/subsys_*` 并保持」触发 PIL：`adsp` 与 `modem` 都稳定 ONLINE，
+  QMI 74（`msm/adsp/audio_pd`）的 indication 正常到达，180（`msm/modem/wlan_pd`）也注册成功；
+- **最终卡点在 modem 固件自身**：真系统的 modem 由 bootloader 启动、内核只做接管
+  （dmesg 里没有 `modem: loading`）；recovery 模式下 bootloader 不启动它，只能靠
+  `__subsystem_get` 冷启动，而冷启动的 modem **每 40.4 秒自己发 `SUBSYS_FATAL`**
+  （`Fatal error on modem!`，SFR 读不到），于是 `wlan_pd` 的「就绪」通知从不发出 →
+  `icnss_qmi` 不握手 → 无 `wlan0`。已逐项排除：`ipacm` 常驻、`disable_restart_work`、
+  自己持有 subsys 引用、mcfg、`tftp_server`、`dpmQmiMgr`、`shutdown_wlan=0`、
+  `fastboot boot` 路径；驱动参数 `quirks=128` / `dynamic_feature_mask=1` / `fwpath` 空 /
+  `con_mode=0` 与真系统**完全相同**；
+- 对照 `master` 的 nuwa（13 Pro，8 Gen 2）：那边是 `cnss2` 架构，一句
+  `write /sys/kernel/cnss/fs_ready 1` 让驱动直接从文件系统读固件，**完全不碰 modem**；
+  cepheus 是 `icnss` 架构，固件必须由 modem 交付。**两代 WLAN 架构不同，无法照搬**。
+- `ipacm` 在 recovery 的 `radio` 身份下起不来（exit 0，补 `NET_ADMIN` 亦无效），
+  已从配置移除以免每秒重启刷屏；它与 Wi-Fi 的因果关系早已排除。
 
 ## [SW-v0.2.0-cepheus-v0.1.0] — 2026-11-14
 

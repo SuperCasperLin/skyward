@@ -8,7 +8,7 @@ recovery 变成**原生支持 data 解密**的 Skyward。两个机型各走一�
 | 机型 | 分支 | 当前版本 | 状态 |
 |---|---|---|---|
 | 小米 13 Pro（`nuwa`） | `master` | `SW-v0.2.0-nuwa-v0.2.4` | **完整可用**：解密 / Wi-Fi / 备份 / AOD / 锁屏全验证 |
-| 小米 9（`cepheus`） | `cepheus` | `SW-v0.2.0-cepheus-v0.1.0`（工程中） | UI / 触摸 / AOD / 锁屏 / 解密 / 文件管理 / MTP / 备份 / 卡刷包安装全部真机验证 ✓；Wi-Fi 待补 QMI 服务链（同版本优化，尚未发版） |
+| 小米 9（`cepheus`） | `cepheus` | `SW-v0.2.0-cepheus-v0.1.0`（工程中） | UI / 触摸 / AOD / 锁屏 / 解密 / 文件管理 / MTP / 备份 / 卡刷包安装全部真机验证 ✓；Wi-Fi 受限于 modem 冷启动（`icnss` 架构需 modem 交付固件），用户态已到边界（同版本优化，尚未发版） |
 
 <p>
   <img src="docs/images/decrypt-dark.png" width="24%" alt="解密 data">
@@ -92,16 +92,16 @@ cepheus 分支（自 master 的 nuwa v0.2.4 定版切出，UI 层零丢失——
 logo/vbmeta 全部写入，recovery 日志 `install: Ran { wipe_cache: false }`。
 这两项原先报 `no A/B phone` 与 `open /dev/block/by-name/super`，现已修复。
 
-**Wi-Fi 未可用，卡点已定位到内核**：真系统那条 QMI 服务链已经拉起
-（补上了 recovery 缺的 `vndservicemanager`，`binder -22` 从每秒一次降到零），
-`adsp` 与 `modem` 两个电源域都能稳定 ONLINE 且不重启整机，QMI 服务 74
-（`msm/adsp/audio_pd`）与 180（`msm/modem/wlan_pd`）都已建立。
-剩下的一环在内核里：`ipa` 驱动 probe 在 0.36 s 因 `smp2p clk resp` 未就绪被 defer，
-之后不再重试、也不支持重新绑定，于是 `ipacm` 卡住 → 收不到 `wlan_pd` 的 indication
-→ `icnss_qmi` 不握手 → 没有 `wlan0`。这需要改内核的 probe 顺序或驱动，不在
-recovery 用户态能解决的范围。驱动本身内建，`[wlan] modules` 已清空
-（vendor 的 `.ko` 是旧官方内核编的，内核拒绝加载）；`wlan_mac.bin` 已去掉
-（真系统同样没有它）。
+**Wi-Fi 未可用，卡点已定位到 modem 固件**：QMI 服务链已拉起（含补上的
+`vndservicemanager`，`binder -22` 从每秒一次降到零），IPA 用官方开关
+`write /dev/ipa 1` **2.9 秒完成初始化**（连同它的固件，且不重启整机），`adsp` 与
+`modem` 都稳定 ONLINE，QMI 74 的 indication 正常到达。但真系统的 modem 由
+**bootloader 启动、内核只做接管**（dmesg 无 `modem: loading`），recovery 模式下
+bootloader 不启动它，冷启动的 modem **每 40.4 秒自己发 `SUBSYS_FATAL`**，
+`wlan_pd` 的就绪通知因此从不发出 → `icnss_qmi` 不握手 → 没有 `wlan0`。
+对照 `master` 的 nuwa：那边是 `cnss2` 架构，靠 `fs_ready` 直读文件、完全不碰 modem，
+**两代 WLAN 架构不同，无法照搬**。要通只能改内核/驱动（给 `icnss` 加一条不等
+`wlan_pd`、直接读固件的路径，或换 `cnss2`）。
 
 **工程进展**（2026-11-14，已完成）：
 

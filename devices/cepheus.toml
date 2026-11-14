@@ -160,6 +160,16 @@ user = "system"
 groups = ["system"]
 optional = true
 
+# The file service the modem reads from as it runs: it asks for the files
+# its firmware was split into over QMI on the router, and this answers. It
+# has to listen before the modem is asked for, or the modem starts without
+# them and stops again.
+[[service]]
+path = "/vendor/bin/tftp_server"
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+settle_ms = 300
+optional = true
+
 # The data stack that asks the peripheral manager for the modem subsystem,
 # which is how the phone's own system boots it: the manager takes a
 # reference of its own, so the recovery does not have to hold the domain
@@ -190,16 +200,6 @@ optional = true
 # The data path between the chip and the modem goes through the IPA, and
 # its driver publishes the service the chip's driver waits on before the
 # chip's power domain reports itself up. It starts once the domain is up.
-[[service]]
-path = "/vendor/bin/ipacm"
-libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
-user = "radio"
-groups = ["radio", "inet"]
-optional = true
-# The IPA has to be ready before the chip's power domain reports itself up,
-# so this starts once that domain is.
-after_domains = true
-
 # The processor images the radio's drivers ask for are on the modem
 # partition, which the phone mounts at /vendor/firmware_mnt; the WLAN's
 # settings and address the vendor partition's firmware folder hands over by
@@ -229,6 +229,10 @@ drop = [
 # partition carries was built for the stock kernel's vermagic and the kernel
 # refuses to load it, so nothing is loaded here.
 modules = []
+# The switch the phone's own init writes at early-boot, before anything
+# else: the data path driver waits on it before it finishes starting, and
+# the daemon that configures the path blocks until it has.
+boot_writes = [{ path = "/dev/ipa", value = "1" }]
 # The chip's firmware comes from two power domains, and the kernel driver
 # waits for their services one after the other: the sensor DSP publishes
 # `msm/adsp/audio_pd` on QMI service 74, and the modem publishes

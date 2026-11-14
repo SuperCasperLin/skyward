@@ -546,6 +546,22 @@ fn bring_up(cfg: &DeviceConfig, slot: Option<skyward_vab::Slot>) -> Result<()> {
     if let Some(dir) = &libraries {
         skyward_sys::kmsg(&format!("the phone's own libraries are at {}", dir.display()))?;
     }
+    // The switches the phone's own init writes at early-boot, before any of
+    // the services below start: a platform's data path driver waits on one
+    // of them before it finishes starting, and the daemon that configures
+    // that path will not come up until it has.
+    if let Some(wlan) = &cfg.wlan {
+        for w in &wlan.boot_writes {
+            match std::fs::write(&w.path, &w.value) {
+                Ok(()) => {
+                    let _ = skyward_sys::kmsg(&format!("wrote {} to {}", w.value, w.path));
+                }
+                Err(e) => {
+                    let _ = skyward_sys::kmsg(&format!("could not write {} to {}: {e:#}", w.value, w.path));
+                }
+            }
+        }
+    }
     services::start(&services, libraries.as_deref(), services::When::BeforeDomains)?;
     // A phone whose WLAN chip's firmware is loaded by a subsystem the
     // recovery does not start itself: opening the power domain's device is

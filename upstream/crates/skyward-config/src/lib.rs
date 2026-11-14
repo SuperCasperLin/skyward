@@ -130,6 +130,12 @@ pub struct Wlan {
     /// services a subsystem publishes are what the next one is waited on.
     #[serde(default)]
     pub subsys_devices: Vec<String>,
+    /// What is written before those domains are asked for, in the order
+    /// written: the switches the phone's own init writes at early-boot for
+    /// the same purpose, such as the one that tells a platform's data path
+    /// driver it may finish starting.
+    #[serde(default)]
+    pub boot_writes: Vec<Write>,
     /// The phone's own wpa_supplicant.
     pub supplicant: String,
     /// Directories for its LD_LIBRARY_PATH, searched in order and before
