@@ -1001,6 +1001,14 @@ fn install_options(app: &App) -> Options {
 /// How often the WLAN page scans while it shows.
 const SCAN_EVERY: Duration = Duration::from_secs(10);
 
+/// What the update page says on a phone without A/B slots, where there is
+/// no second slot to merge an update into.
+const NO_AB_UPDATE: [&str; 3] = [
+    "本机为非 A/B 分区，无系统更新可合并",
+    "本機為非 A/B 分割區，無系統更新可合併",
+    "This phone is not A/B, so there is no system update to merge",
+];
+
 fn wlan_worker(w: &Option<wlan::Worker>) -> Result<&wlan::Worker> {
     w.as_ref().context("the phone's WLAN is not brought up")
 }
@@ -2504,7 +2512,14 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
                     }
                     Effect::StopBackup => backuper.as_ref().context("there is no backup or restore to stop")?.stop(),
                     Effect::ReadUpdate => {
-                        let slot = info.slot.context("only an A/B phone has an update to merge")?;
+                        // A phone without A/B slots has no update to merge:
+                        // say so on the page itself rather than taking the
+                        // whole recovery down.
+                        let Some(slot) = info.slot else {
+                            skyward_sys::kmsg("this phone has no A/B slots, so there is no system update to read")?;
+                            app.report(app.state.lang.pick(NO_AB_UPDATE), now);
+                            continue;
+                        };
                         // A merge followed tells where it stands itself.
                         if merger.is_none() {
                             app.set_update(skyward_vab::standing(slot)?);
@@ -2515,7 +2530,10 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
                     }
                     Effect::Merge => {
                         ensure!(merger.is_none(), "the update is being merged already");
-                        let slot = info.slot.context("only an A/B phone merges an update")?;
+                        let Some(slot) = info.slot else {
+                            skyward_sys::kmsg("this phone has no A/B slots, so there is no system update to merge")?;
+                            continue;
+                        };
                         skyward_sys::kmsg("merging the update, as the update page asked")?;
                         merger = Some(merge::Merger::start(slot, true)?);
                     }
@@ -2532,6 +2550,10 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
                     // report when it cannot be read.
                     Effect::CheckUpdate => {
                         ensure!(checker.is_none(), "the update server is being asked already");
+                        if info.slot.is_none() {
+                            skyward_sys::kmsg("this phone has no A/B slots, so there is no system update to check")?;
+                            continue;
+                        }
                         let server = cfg.update.as_ref().context("the phone's update server is not known")?.server.clone();
                         let probe = cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.probe.clone();
                         match installed(cfg, &info) {
@@ -2543,6 +2565,10 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
                     }
                     Effect::Download(release) => {
                         ensure!(downloader.is_none(), "the full package is being downloaded already");
+                        if info.slot.is_none() {
+                            skyward_sys::kmsg("this phone has no A/B slots, so there is no system update to download")?;
+                            continue;
+                        }
                         let server = cfg.update.as_ref().context("the phone's update server is not known")?.server.clone();
                         let path = downloaded(&release);
                         match installed(cfg, &info) {

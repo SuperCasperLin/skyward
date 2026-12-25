@@ -120,10 +120,10 @@ groups = ["system", "readproc"]
 settle_ms = 500
 optional = true
 
-# The WLAN chip's firmware is loaded by the power domain `/dev/subsys_modem`
-# stands for, so the chain that serves that domain has to be up first: the
-# QMI router, the mapper that answers which service is on which node, and
-# the manager that boots and watches the subsystem it belongs to.
+# The WLAN firmware service (WLFW) lives on the modem's wlan_pd QMI service.
+# The modem publishes it only after rmt_storage has given it access to its
+# EFS partitions, so the router, the peripheral chain and rmt_storage all
+# have to run before the WLAN driver finishes probing.
 [[service]]
 path = "/vendor/bin/qrtr-ns"
 args = ["-f"]
@@ -132,6 +132,18 @@ user = "vendor_qrtr"
 groups = ["vendor_qrtr"]
 capabilities = ["NET_BIND_SERVICE"]
 settle_ms = 300
+optional = true
+
+# The modem's own EFS lives on the modemst1/modemst2/fsg partitions and is
+# exported to it over QMI by rmt_storage. Without it the modem cannot read
+# its NV/WLAN configuration, never publishes msm/modem/wlan_pd, and asserts
+# fatal roughly 40 seconds after coming out of reset. The phone's own init
+# starts it at class core, before the modem is asked for.
+[[service]]
+path = "/vendor/bin/rmt_storage"
+libraries = ["/system/lib64", "/vendor/lib64", "/apex/com.android.vndk.v30/lib64", "/mnt/system/system/lib64"]
+user = "root"
+groups = ["root"]
 optional = true
 
 # The QMI services the modem publishes are only reachable to a phone whose
@@ -197,13 +209,6 @@ groups = ["system", "inet", "net_admin", "wifi"]
 capabilities = ["NET_ADMIN"]
 optional = true
 
-# The data path between the chip and the modem goes through the IPA, and
-# its driver publishes the service the chip's driver waits on before the
-# chip's power domain reports itself up. It starts once the domain is up.
-# The processor images the radio's drivers ask for are on the modem
-# partition, which the phone mounts at /vendor/firmware_mnt; the WLAN's
-# settings and address the vendor partition's firmware folder hands over by
-# links, the address to where its link points in persist.
 [firmware]
 partition = "modem"
 
@@ -229,17 +234,22 @@ drop = [
 # partition carries was built for the stock kernel's vermagic and the kernel
 # refuses to load it, so nothing is loaded here.
 modules = []
-# The switch the phone's own init writes at early-boot, before anything
-# else: the data path driver waits on it before it finishes starting, and
-# the daemon that configures the path blocks until it has.
-boot_writes = [{ path = "/dev/ipa", value = "1" }]
-# The chip's firmware comes from two power domains, and the kernel driver
-# waits for their services one after the other: the sensor DSP publishes
-# `msm/adsp/audio_pd` on QMI service 74, and the modem publishes
-# `msm/modem/wlan_pd` on service 180, which is what the chip driver is
-# listening for. Opening a domain's device asks the kernel to boot the
-# subsystem behind it; holding both open keeps them up. The recovery starts
-# neither on its own, so without this the chip never appears.
+# Two early-boot writes, in order:
+#  - /dev/ipa=1 is the switch the phone's own init writes at early-boot;
+#    the data path driver waits on it before it finishes starting.
+#  - /dev/wlan=ON\n is what the phone's Wi-Fi HAL writes to load the driver.
+#    This kernel's state node always copies 3 bytes and compares the first
+#    two with "ON", so the trailing newline is required. The write calls
+#    hdd_driver_load(); if it runs before the modem's wlan_pd firmware is
+#    ready, the completion wait times out with EINVAL but the probe still
+#    finishes and registers wlan0 as soon as the firmware arrives.
+boot_writes = [
+    { path = "/dev/ipa", value = "1" },
+    { path = "/dev/wlan", value = "ON\n" },
+]
+# ADSP publishes the `msm/adsp/audio_pd` service the WLAN chain expects;
+# opening its subsystem device keeps that power domain alive. The modem
+# itself is started by netmgrd/cnss-daemon through pm-service.
 subsys_devices = ["/dev/subsys_adsp"]
 firmware = [
     { name = "wlan/qca_cld/WCNSS_qcom_cfg.ini", path = "/vendor/etc/wifi/WCNSS_qcom_cfg.ini" },
@@ -269,18 +279,18 @@ version = "V12.5.6.0.RFACNXM"
 package = "https://cdnorg.d.miui.com/V12.5.6.0.RFACNXM/miui_CEPHEUS_V12.5.6.0.RFACNXM_5d1239a6d1_11.0.zip"
 recovery = "1da6f685db7f4e3a5694ab63eb80a114d3d3941c8f1b44c650180209e3475d12"
 
-# The vibration motor is an AW8697 on an I2C bus, driven by the phone's own
-# vibratorfeature service in the running system; the recovery plays clicks
-# through the kernel's force-feedback events, which this phone's driver
-# makes, but the node that says the resonant frequency is not seen in the
 # The phone's motor is a QTI haptics input device (/dev/input/event1,
-# "qti-haptics"), which the vibration code does not speak yet: it reads a
-# sysfs resonance file, which this phone has none of. So the phone shakes
-# not, until the code learns the input device's way. The 13 Pro's section
-# below is what it will look like then.
-# [haptics]
-# resonance = "/sys/class/qcom-haptics/lra_frequency_hz"
-# strength = { lightest = 0.5, strongest = 1.0 }
+# "qti-haptics"). Unlike the qcom-hv-haptics drivers of the newer phones,
+# it plays the six waveforms in the device tree through
+# FF_PERIODIC/FF_CUSTOM and exposes no sysfs resonance file: the 5094 us
+# play rate is the LRA's resonance period and the driver tracks it with
+# auto-resonance itself. Waveform 0 is the short click; its custom_data
+# is four i16 words instead of the three qcom-hv-haptics reads.
+[haptics]
+click = 0
+ticks = 0
+custom_words = 4
+strength = { lightest = 0.35, strongest = 1.0 }
 
 # The partitions a backup of the baseband and EFS takes: the baseband's
 # settings, with the IMEI, and the sensors' calibration. And what of the

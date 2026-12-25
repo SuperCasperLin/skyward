@@ -8,7 +8,7 @@ recovery 变成**原生支持 data 解密**的 Skyward。两个机型各走一�
 | 机型 | 分支 | 当前版本 | 状态 |
 |---|---|---|---|
 | 小米 13 Pro（`nuwa`） | `master` | `SW-v0.2.0-nuwa-v0.2.4` | **完整可用**：解密 / Wi-Fi / 备份 / AOD / 锁屏全验证 |
-| 小米 9（`cepheus`） | `cepheus` | `SW-v0.2.0-cepheus-v0.1.0`（工程中） | UI / 触摸 / AOD / 锁屏 / 解密 / 文件管理 / MTP / 备份 / 卡刷包安装全部真机验证 ✓；Wi-Fi 受限于 modem 冷启动（`icnss` 架构需 modem 交付固件），用户态已到边界（同版本优化，尚未发版） |
+| 小米 9（`cepheus`） | `cepheus` | `SW-v0.2.0-cepheus-v0.1.0`（工程中） | UI / 触摸 / AOD / 锁屏 / 解密 / 文件管理 / MTP / 备份 / 卡刷包安装 / Wi-Fi（`wlan0`）/ 震动全部真机验证 ✓（同版本优化，尚未发版） |
 
 <p>
   <img src="docs/images/decrypt-dark.png" width="24%" alt="解密 data">
@@ -29,7 +29,7 @@ recovery 变成**原生支持 data 解密**的 Skyward。两个机型各走一�
 | 当前版本 | `SW-v0.2.0-nuwa-v0.2.4`（上游基线 v0.2.0，本移植第 6 版） |
 | 适用机型 | 小米 13 Pro（`nuwa`），已验证 OS3.0.312.0.WMBCNXM / Android 16 / SDK 36 |
 | 系统要求 | 已解锁 Bootloader；A/B 分区；独立 `recovery` 分区 |
-| 移植 | Lin Zixi |
+| 移植 | Casper Lin |
 | 许可 | GPL-3.0（与上游一致） |
 | 更新日志 | [CHANGELOG.md](CHANGELOG.md) |
 | 新机型适配 | [docs/PORTING.md](docs/PORTING.md)（交接文档：改动清单、配置采集、验收步骤） |
@@ -92,16 +92,33 @@ cepheus 分支（自 master 的 nuwa v0.2.4 定版切出，UI 层零丢失——
 logo/vbmeta 全部写入，recovery 日志 `install: Ran { wipe_cache: false }`。
 这两项原先报 `no A/B phone` 与 `open /dev/block/by-name/super`，现已修复。
 
-**Wi-Fi 未可用，卡点已定位到 modem 固件**：QMI 服务链已拉起（含补上的
-`vndservicemanager`，`binder -22` 从每秒一次降到零），IPA 用官方开关
-`write /dev/ipa 1` **2.9 秒完成初始化**（连同它的固件，且不重启整机），`adsp` 与
-`modem` 都稳定 ONLINE，QMI 74 的 indication 正常到达。但真系统的 modem 由
-**bootloader 启动、内核只做接管**（dmesg 无 `modem: loading`），recovery 模式下
-bootloader 不启动它，冷启动的 modem **每 40.4 秒自己发 `SUBSYS_FATAL`**，
-`wlan_pd` 的就绪通知因此从不发出 → `icnss_qmi` 不握手 → 没有 `wlan0`。
-对照 `master` 的 nuwa：那边是 `cnss2` 架构，靠 `fs_ready` 直读文件、完全不碰 modem，
-**两代 WLAN 架构不同，无法照搬**。要通只能改内核/驱动（给 `icnss` 加一条不等
-`wlan_pd`、直接读固件的路径，或换 `cnss2`）。
+**Wi-Fi 已修好**（真机，2026-12-25，`composite-wlan-final-v20.img`）：`wlan0` 正常注册，
+拿到真实 MAC，modem 不再每 40 秒 fatal，**不需要改内核或加命令行参数**，最终修复只是
+在 `[[service]]` 里补上真系统 `init.target.rc` 启动的 **`rmt_storage`**（配合已有的
+`qrtr-ns` / `irsc_util` / `pd-mapper` / `pm-service` / `tftp_server` / `cnss-daemon`，
+以及 early-boot 的 `write /dev/ipa 1` 与 3 字节 `write /dev/wlan "ON\n"`）。
+
+此前长期误判为「modem 冷启动不完整、用户态无解」，实际因果链是：modem 的 EFS 存在
+`modemst1`/`modemst2`/`fsg`，必须经 QMI 由 `rmt_storage` 导出为 `/boot/modem_fs1`、
+`modem_fs2`、`modem_fsg`；recovery 没启这个服务，modem 读不到 NV/WLAN 配置，于是不发布
+`msm/modem/wlan_pd`（QMI 180），`icnss_qmi` 收不到 `WLAN FW is ready`，并在 40 秒后
+`Fatal error on modem!`。真系统开机日志可看到 `rmt_storage_open_cb` → 1.6 秒后
+`service-notifier: wlan_pd`。补上 `rmt_storage` 后，recovery 里 `wlan_pd` 在 8～28 秒
+到达、`icnss: WLAN FW is ready: 0xd87`、`wlan0` 注册，且 300 秒以上无 modem 崩溃。
+
+**震动已修好**（真机，2026-12-25，`SW-v0.2.0-cepheus-v0.1.0.img`，sha256 `3adf9549…`）：
+cepheus 的马达是 `qti-haptics`（`/dev/input/event1`），与新版机型的 `qcom-hv-haptics`
+不同——它直接播放设备树里的 6 个预定义波形，没有 sysfs 共振频率文件，且 `FF_CUSTOM`
+的 `custom_data` 读 **4 个 i16**（新版驱动读 3 个）。`Haptics` 配置因此把 `resonance`
+改为可选，新增 `ticks` 波形与 `custom_words`；cepheus 配 `click = 0` / `ticks = 0` /
+`custom_words = 4`。真机 `haptic` 子命令播放 click 20 ms、ticks 60 ms（20 ms 波形 +
+40 ms 余振静止），UI 进程也已打开 `/dev/input/event1`。屏幕软键盘
+（`skyward-ui::app::type_key`，Wi-Fi 密码、搜索、重命名等）也接上了同一
+`buzz()` 出口，每键轻震并遵循「触摸振动」开关与强度滑块。
+
+**「系统更新」入口常驻**（v24）：非 A/B 机型不再隐藏入口，点击后弹出
+「本机为非 A/B 分区，无系统更新可合并」提示且不渲染在线检查/合并控件；
+动态分区与 A/B 槽位是两回事，cepheus 属「动态 + 非 A/B」。
 
 **工程进展**（2026-11-14，已完成）：
 
@@ -198,10 +215,10 @@ cepheus（`cepheus` 分支）：
 
 - [kirklin/skyward](https://github.com/kirklin/skyward) —— 上游，本移植的全部基础；
   Skyward © 2026 Kirk Lin
-- nuwa 移植与本文档 © 2026 Lin Zixi，按 GPL-3.0 发布
+- nuwa 移植与本文档 © 2026 Casper Lin，按 GPL-3.0 发布
 - MiSans 字体（小米）、KirkMono 字体，见 `upstream/resources/fonts/`
 
-About 页的署名也按同样的顺序排列：`© 2026 Kirk Lin` 在上，`© 2026 Lin Zixi` 在下，
+About 页的署名也按同样的顺序排列：`© 2026 Kirk Lin` 在上，`© 2026 Casper Lin` 在下，
 两行形式一致——前者是原作者，后者是改动者，具体改了什么写在许可页的「修改说明」里。
 原作者的版权行在任何情况下都不删除——这是 GPL-3 的保留声明要求，也是本移植唯一无法
 「改」的地方。
@@ -228,4 +245,4 @@ always-on clock and caps-lock on the on-screen keyboard.
 
 Build with `bash build.sh`; the image lands in `upstream/target/out/<VERSION>/`. See
 [docs/BUILD.md](docs/BUILD.md) and [docs/FLASH.md](docs/FLASH.md) (Chinese).
-Licensed GPL-3.0, as upstream. Skyward © 2026 Kirk Lin; the nuwa port © 2026 Lin Zixi.
+Licensed GPL-3.0, as upstream. Skyward © 2026 Kirk Lin; the nuwa port © 2026 Casper Lin.

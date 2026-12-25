@@ -64,7 +64,59 @@ system/vendor/boot/dtbo/logo/vbmeta → `exit status: 0` → `install: Ran { wip
 **卡刷完整通过**（写 system 镜像约 3 分钟，期间停在 `Patching system image...` 属正常）。
 测试：vab 16/16、install 122/122、crypto 50/50，ui 357/1（已知环境限制）。
 
-**Wi-Fi 仍未可用，但已把整条链推到它的边界**（同版本优化内继续）：
+**非 A/B 机型的「系统更新」入口崩溃已根治**（2026-12-25，v21 → `SW-v0.2.0-cepheus-v0.1.0.img`，sha256 `3adf9549…`）：
+`advanced` 页与搜索入口原本对无槽位机型也显示「系统更新」，点进去时
+`Effect::ReadUpdate` 的 `info.slot.context(...)?` 返回错误并冒泡出 UI 主循环，
+`recovery failed: only an A/B phone has an update to merge`，init 随即拉起 recovery，
+表现为「一点系统更新整个 REC 重启」。v21 先隐藏入口并在 `Effect::ReadUpdate` / `Merge`
+加 `None` 槽位兜底；v24 改为**保留入口、友好降级**：恢复 `advanced` 与 `State::offers`
+的常驻入口，`pages.rs::update()` 在 `info.slot.is_none()` 时显示三语提示
+「本机为非 A/B 分区，无系统更新可合并」且不渲染在线检查/滑动合并，
+`Effect::ReadUpdate` 对该情形弹出同名 toast，`Effect::Merge` / `CheckUpdate` /
+`Download` 对 `None` 槽位记 kmsg 后跳过，既不隐藏入口也不会冒泡退出。
+UI 测试 **359 通过 / 1 环境失败**（新增非 A/B 更新页回归用例）。
+
+**对外署名统一为 `Casper Lin`**（2026-12-25）：About 页、许可页三语、README、
+CHANGELOG 与 `docs/PATCHES.md` 全部与 nuwa 分支一致；原作者 `© 2026 Kirk Lin`
+保留不动。
+
+**震动反馈已修好**（2026-12-25，真机 `composite-haptic-v23.img`，sha256 `fb78204a…`）：
+cepheus 的马达是 `qti-haptics`（`/dev/input/event1`），与新版机型的 `qcom-hv-haptics`
+不同：它从设备树加载 6 个预定义波形，通过 `FF_PERIODIC` + `FF_CUSTOM` 播放，没有 sysfs
+共振频率文件；`custom_data` 读 4 个 i16（新版驱动读 3 个），`data[0]` 为波形编号，驱动
+把播放时长回填到 `data[1..2]`。`skyward-config` 的 `Haptics` 将 `resonance` 改为可选，
+新增 `ticks` 波形编号与 `custom_words`（默认 3）；`skyward::haptics` 相应支持无共振文件的
+预定义波形与 4 字 `custom_data`。
+`devices/cepheus.toml` 与 `upstream/devices/cepheus.toml` 配 `click = 0`、`ticks = 0`、
+`custom_words = 4`、`strength = { lightest = 0.35, strongest = 1.0 }`。真机 `haptic`
+子命令播放 click 20 ms、ticks 60 ms（20 ms 波形 + 40 ms 余振静止），UI 进程已打开
+`/dev/input/event1`，`skyward-config` 26 个单元测试通过。屏幕软键盘
+（`skyward-ui::app::type_key`）随后也接上同一个 `buzz()` 出口，Wi-Fi 密码等
+输入页每键轻震、受「触摸振动」开关与强度滑块控制；顺带修正 v21 隐藏
+`Screen::Update` 后 3 个 UI 测试仍按 A/B 机型构造 mock 的回归，真机 UI
+测试 **358 通过 / 1 环境失败**（新增软键盘震动回归用例，基线 357/1）。
+
+**Wi-Fi 已修好**（2026-12-25，真机 `composite-wlan-final-v20.img`，sha256 `2eafb143…`）：
+
+- **根因**：recovery 少启了真系统 `init.target.rc` 里的 **`rmt_storage`**。modem 的 EFS
+  位于 `modemst1`/`modemst2`/`fsg`，由 `rmt_storage` 经 QMI 导出为 `/boot/modem_fs1`、
+  `/boot/modem_fs2`、`/boot/modem_fsg`；缺它 modem 读不到 NV/WLAN 配置，不发布
+  `msm/modem/wlan_pd`（QMI 180），并在上电约 40 秒后 `Fatal error on modem!`。
+  真系统日志时序：`rmt_storage_open_cb` → 1.6 s 后 `service-notifier: wlan_pd`。
+- **修复**：`devices/cepheus.toml` 与 `upstream/devices/cepheus.toml` 增加
+  `[[service]] path = "/vendor/bin/rmt_storage"`（root），保留
+  `qrtr-ns` / `irsc_util` / `pd-mapper` / `pm-service` / `tftp_server` / `netmgrd`(oneshot) /
+  `cnss-daemon`、`subsys_devices = ["/dev/subsys_adsp"]` 与
+  `boot_writes = [/dev/ipa=1, /dev/wlan="ON\n"]`。**不需要内核补丁或命令行 quirks**。
+  `/dev/wlan` 的写函数固定 `copy_from_user(buf, user_buf, 3)` 且比较前两字节与 `ON`，
+  所以必须写 3 字节（含换行）；若写时 FW 未 ready，等待超时返回 EINVAL 但 probe 已启动，
+  固件到达后仍会注册 `wlan0`。
+- **验证**：`quirks=128`（默认）、`wlan_pd` indication、`icnss_qmi: QMI Server Connected`、
+  `icnss: WLAN FW is ready: 0xd87`、`wlan0` 注册（MAC `48:fd:a3:e8:47:fa`），
+  52 s 以上无 `Fatal error on modem`。Deepin VM 里 21 分钟编译出的实验内核与
+  SKIP_QMI/BMI 补丁（v6～v10）已证明是弯路，不作为交付。
+
+**以下为排错过程中的历史结论（已被上面的发现纠正，保留作证据）**：
 - 拉起了真系统那条 QMI 服务链，补上 recovery 缺的 **`vndservicemanager`**
   （没有它，`pm-service`/`cnss-daemon` 每次注册都 `binder: transaction failed -22`，
   一秒一次刷屏 442 次）与 **`tftp_server`**（modem 运行时取文件的 QMI 文件服务，
@@ -337,7 +389,7 @@ keymaster 4.1 HIDL。本版打包器全世代支持，UI 完整可用；data 解
 
 ### 新增
 
-- **About 页署名**：在原作者 `© 2026 Kirk Lin` 下面新增一行 `© 2026 Lin Zixi`，
+- **About 页署名**：在原作者 `© 2026 Kirk Lin` 下面新增一行 `© 2026 Casper Lin`，
   与版本行同字号、同色，随滚动一同淡出。两行形式一致：上一行是原作者，下一行是改动者。
 - **许可页「修改说明」**：写明本移植基于 Skyward 0.2.0、修改部分版权归属，以及三处改动
   （TEE 服务链、息屏显示、大写锁定），中/繁/英各一份。GPL-3 第 5(a) 条要求修改过的版本

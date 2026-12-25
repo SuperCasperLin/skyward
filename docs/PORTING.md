@@ -166,7 +166,7 @@ ls upstream/devices/          # 21 个机型
 | `[[owners]]` | 从 `/odm/etc/init/vendor.xiaomi.hw.touchfeature@1.0-service.rc` 的 chown/chmod 行抄；只保留本机驱动确实有的节点 | 触摸服务起来但打不开节点 |
 | `[touch]` | 驱动起来后要写的 sysfs 值 | 某些屏手势/触控异常 |
 | `[wlan]` | `modules`、固件 `firmware`(含 `partition = "persist"` 的 MAC)、`interface`、`supplicant`、`service`、`probe` | Wi-Fi 不通 |
-| `[haptics]` | `click`(波形编号)、`resonance` 节点、`strength` | 震动无声（锁屏/AOD 反馈失效） |
+| `[haptics]` | `click`(波形编号)、`ticks`(可选波形)、`resonance` 共振频率文件（仅制作采样波形时需要）、`custom_words`（`custom_data` 的 i16 字数，默认 3）、`strength` | 震动无声（锁屏/AOD 反馈失效） |
 | `[backup]` | `efs`（基带/EFS 分区，本项目 5 个）、`data_skipped` | 备份会漏掉 IMEI 或备份到 TEE 私有目录 |
 | `[wipe]` | `logs` 目录清单 | 「导出日志」没有内容可选 |
 | `[update]` | 厂商 OTA 服务器 | 更新检查不可用（非致命） |
@@ -273,7 +273,9 @@ adb shell "sha256sum /system/bin/recovery"     # 应等于本地 skyward 二进�
 > 加载 vendor 的 `.ko` 只会因 vermagic/签名不符报 `ENOKEY`。此时 `wlan0` 不出现多半是
 > **固件下载服务链没起**：真系统 dmesg 里找 `icnss_qmi: QMI Server Connected` /
 > `WLAN FW is ready`，对应 `cnss-daemon` / `wcnss-service` / `pd-mapper` / `per_mgr`
-> 要照 init rc 补进 `[[service]]`。另外 `wlan_mac.bin` 常常不是必需的（ini 里已有
+> 要照 init rc 补进 `[[service]]`；**尤其别漏 `rmt_storage`**（cepheus 的真正卡点：
+> modem 通过它经 QMI 读取 `/boot/modem_fs1`/`modem_fs2`/`modem_fsg`，缺它就不发布
+> `wlan_pd` 并每 40 s `Fatal error on modem!`）。另外 `wlan_mac.bin` 常常不是必需的（ini 里已有
 > 硬编码 `Intf0MacAddress`），别为一个缺失的 MAC 文件卡住整条 `place()` 流程。
 
 ### 5.3 验收清单（照着逐项打勾）
@@ -295,7 +297,7 @@ adb shell "sha256sum /system/bin/recovery"     # 应等于本地 skyward 二进�
 | Wi-Fi | WPA3/SAE 连上、拿到 IPv4 + IPv6 | `[wlan]` 模块、固件路径、MAC 分区、`interface` |
 | 备份 | 产出镜像且 `modemst1` 的 sha256 与清单一致 | `[backup].efs` 分区名 |
 | AOD / 背光 | 15 s 后亮度降到约 2%，轻触唤醒 | 背光节点由代码枚举 `/sys/class/backlight`、优先 `panel0-backlight`；节点名不同要改 `skyward/src/ui.rs:95` |
-| 震动 | 键盘/长按有反馈 | `[haptics]`；节点不在 `qcom-haptics` 就要换 |
+| 震动 | 键盘/长按有反馈；`cp /system/bin/recovery /tmp/skyward && /tmp/skyward haptic --config /skyward/device.toml` 能播一次 click | `[haptics]`；`qcom-hv-haptics` 给 `resonance`，`qti-haptics` 给 `click`/`ticks`/`custom_words = 4` |
 | 锁屏状态机 | 开机先落锁屏、电源键上锁且保持亮屏、超时才进 AOD | 这是本项目自己加的功能，**上游没有**；独立分支方案要确认带过去了 |
 | 全量 UI 测试 | 交叉编译测试二进制推真机跑，基线 357 通过 / 1 环境失败 | 见 §6 |
 
@@ -359,10 +361,10 @@ $A shell "SKYWARD_FONT_DIR=/tmp/fonts /tmp/skyward-ui-test 2>&1 | tail -20"
 | 换了 ramdisk 后卡 logo | bootimg header 的 id（sha1 @576）由 `skyward-pack` 按 kernel+ramdisk 重算；必须从 `build.sh pack` 产物出发只覆盖 kernel 区，不能在已刷镜像上改 ramdisk 而沿用旧 id，abl 会拒绝启动 |
 | 备份 / 卡刷报 `no A/B phone` | `current_slot()` 返回 `Option<Slot>`，非 A/B 机型是 `None`，不是错误。检查每处 `current_slot()?.context(...)?`，以及 `skyward-vab` 的分区 API 是否接受 `impl Into<Option<Slot>>`（内部用 `suffix=""` + metadata 槽 0） |
 | 卡刷报 `open /dev/block/by-name/super` | 非 A/B 机型的逻辑分区藏在物理 `system` 分区，没有 `super` 链接。配置 `[partitions] super_device` 必须在启动时通过 `skyward_vab::set_super_device()` 设置一次；`skyward-vab` 内部 10 处 `super_device()` 都读它，不能只有启动路径用配置 |
-| Wi-Fi 连不上 | **先分清驱动架构**：`ls /sys/module` 里有 `cnss2` 的是新平台（如 nuwa/8 Gen 2），没有、只有 `icnss`+`wlan` 的是老平台（如 cepheus/855）。新平台一句 `write /sys/kernel/cnss/fs_ready 1` 就让驱动直读固件，**不碰 modem**；老平台 `icnss` **必须由 modem 交付固件**，要依次查：① `[wlan].modules` 与固件路径；② 内建驱动时 `.ko` 留空（旧内核编的会 `ENOKEY`）；③ IPA 用官方开关 `write /dev/ipa 1`（别 hold `/dev/subsys_ipa_fws`，时机不对会重启整机）；④ 服务链 `vndservicemanager`→`qrtr-ns`→`irsc_util`→`pd-mapper`→`pm-service`→`tftp_server`→`cnss-daemon`；⑤ `dmesg \| grep -iE "wlan_pd\|icnss_qmi"` 没有 indication 且伴随每 40.4 s 一次的 `Fatal error on modem!` → **modem 冷启动不完整**（真系统 modem 由 bootloader 启动、内核只接管），用户态无解，需改内核/驱动 |
+| Wi-Fi 连不上 | **先分清驱动架构**：`ls /sys/module` 里有 `cnss2` 的是新平台（如 nuwa/8 Gen 2），没有、只有 `icnss`+`wlan` 的是老平台（如 cepheus/855）。新平台一句 `write /sys/kernel/cnss/fs_ready 1` 就让驱动直读固件，**不碰 modem**；老平台 `icnss` **必须由 modem 交付固件**，要依次查：① `[wlan].modules` 与固件路径；② 内建驱动时 `.ko` 留空（旧内核编的会 `ENOKEY`）；③ IPA 用官方开关 `write /dev/ipa 1`（别 hold `/dev/subsys_ipa_fws`，时机不对会重启整机）；④ **服务链按真系统 `init.target.rc` 逐条对齐**：`vndservicemanager`→`qrtr-ns`→`irsc_util`→`pd-mapper`→`pm-service`→`tftp_server`→**`rmt_storage`**→`cnss-daemon`（`rmt_storage` 最关键：它把 modem 的 EFS 分区经 QMI 导出为 `/boot/modem_fs1`/`2`/`fsg`，缺它 modem 读不到 NV/WLAN 配置，不发布 `wlan_pd` 并每 40.4 s `Fatal error on modem!`）；⑤ `boot_writes` 追加 `/dev/wlan` = `ON\n`（3 字节，驱动固定 `copy_from_user(..., 3)`）；⑥ `dmesg \| grep -iE "wlan_pd\|icnss_qmi\|rmt_storage"`。真系统 modem 也是内核冷启动，并非 bootloader 预加载 |
 | 触摸完全没反应 | `[modules].load` 没加载触摸驱动；`[[service]]` 没起；`[[owners]]` 权限没给；`sources` 指错分区 |
 | 背光不变 / AOD 不亮 | `/sys/class/backlight` 下没有 `panel0-backlight` 且枚举回退不对（`skyward/src/ui.rs`） |
-| 无震动 | `[haptics]` 的 `resonance` 节点、`click` 波形编号与本机驱动不符 |
+| 无震动 | 先看 `/proc/bus/input/devices` 的 `FF=` 是否含 `FF_PERIODIC`（bit 81）：`qcom-hv-haptics` 要 `[haptics].resonance` 节点（0.1 Hz）；`qti-haptics`（如 cepheus，`/dev/input/event1`）没有 sysfs 共振文件，要从设备树 `qcom,haptics@c000/wf_*/qcom,effect-id` 选 `click`/`ticks` 并设 `custom_words = 4`（驱动读 4 个 i16）；波形编号或字数不符会 `EINVAL` |
 | Wi-Fi 连不上 | `[wlan].modules` 芯片型号不对；固件/ MAC 路径不对（注意 `persist` 分区） |
 | 「开机直接进功能界面」/「电源键直接 AOD」 | 若本分支已带上本项目那套锁屏，说明刷的是 v0.2.3 或更早的镜像，先用 `sha256sum /system/bin/recovery` 核对；nuwa 的 v0.2.4 已修这两个状态机 bug |
 | 打包报 `not a stock recovery` | 底座是第三方 recovery，换官方 full OTA 里的 |

@@ -6800,9 +6800,12 @@ impl App {
 
     /// A key of the on-screen keyboard. A capital lasts one letter, unless
     /// the shift key is locked; return opens the first result of a search,
-    /// and runs a terminal's command.
+    /// and runs a terminal's command. Every key answers with a tap of the
+    /// motor, as the lock screen's own keypad does, when the settings have
+    /// it on.
     fn type_key(&mut self, cap: Cap, now: u64) -> Vec<Effect> {
         let (l, layer) = (self.state.lang, self.state.layer);
+        let mut fx = self.buzz();
         match cap {
             Cap::Char(ch) => {
                 let shifted = self.state.layer.capital();
@@ -6826,13 +6829,15 @@ impl App {
             Cap::Enter => match self.screen() {
                 Screen::Search => {
                     if let Some(first) = search::find_on(&self.state.search, l, |screen| self.state.offers(screen)).first() {
-                        return self.act(Action::Open(first.screen), now);
+                        fx.extend(self.act(Action::Open(first.screen), now));
+                        return fx;
                     }
                 }
                 Screen::Decrypt if self.state.code.is_empty() => self.say(l.pick(["请输入锁屏密码", "請輸入螢幕鎖定密碼", "Enter the screen lock"]), now),
                 Screen::Decrypt => {
                     let code = std::mem::take(&mut self.state.code);
-                    return self.unlock(code);
+                    fx.extend(self.unlock(code));
+                    return fx;
                 }
                 // A name the folder cannot take is turned down here, in
                 // the user's words; an unchanged one leaves the page.
@@ -6844,9 +6849,9 @@ impl App {
                         "" => self.say(l.pick(["请输入名称", "請輸入名稱", "Enter a name"]), now),
                         "." | ".." => self.say(l.pick(["名称不能为\".\"或\"..\"", "名稱不能是「.」或「..」", "A name can't be “.” or “..”"]), now),
                         _ if name.contains('/') => self.say(l.pick(["名称不能包含\"/\"", "名稱不能包含「/」", "A name can't hold “/”"]), now),
-                        _ if name == *current => return self.back(now),
+                        _ if name == *current => { fx.extend(self.back(now)); return fx; }
                         _ if taken => self.say_taken(now),
-                        _ => return vec![Effect::Rename { path: self.entry_path(), name }],
+                        _ => { fx.push(Effect::Rename { path: self.entry_path(), name }); return fx; }
                     }
                 }
                 // A password the network's protection cannot take is turned
@@ -6858,7 +6863,7 @@ impl App {
                         Some(why) => self.say(why, now),
                         None => {
                             let password = Secret(std::mem::take(&mut self.state.password));
-                            let mut fx = self.back(now);
+                            fx.extend(self.back(now));
                             fx.push(Effect::JoinWlan { ssid: network.ssid, name: network.name, security: network.security, password });
                             return fx;
                         }
@@ -6891,7 +6896,7 @@ impl App {
                                 true => Secret(std::mem::take(&mut self.state.password)),
                                 false => Secret::default(),
                             };
-                            let mut fx = self.back(now);
+                            fx.extend(self.back(now));
                             fx.push(Effect::JoinWlan { ssid: name.clone().into_bytes(), name, security, password });
                             return fx;
                         }
@@ -6908,7 +6913,7 @@ impl App {
         } else {
             self.refresh();
         }
-        Vec::new()
+        fx
     }
 
     pub fn touch(&mut self, ev: Touch, f: &Fonts, now: u64) -> Vec<Effect> {
@@ -8880,8 +8885,20 @@ mod tests {
     }
 
     #[test]
-    fn an_update_waiting_in_the_slot_merges_with_a_swipe_and_shows_how_far_it_has_come() {
+    fn the_update_entry_stays_on_a_non_ab_phone_and_its_page_offers_nothing_to_merge() {
         let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Advanced, W, H, PPD);
+        app.state.update_server = true;
+        app.state.wlan = Some(connected("Skyward"));
+        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::Open(Screen::Update)), "a non-A/B phone still shows the entry");
+        assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::Update)), vec![Effect::ReadUpdate, Effect::CheckUpdate]);
+        assert_eq!(app.screen(), Screen::Update);
+        assert!(app.frame(&f, &i).hits.is_empty(), "no update check or merge to offer without A/B slots");
+    }
+
+    #[test]
+    fn an_update_waiting_in_the_slot_merges_with_a_swipe_and_shows_how_far_it_has_come() {
+        let (f, i) = (fonts(), DeviceInfo { slot: Some(Slot::A), ..info() });
         let mut app = App::new(Screen::Advanced, W, H, PPD);
         app.set_update(Standing::Waiting);
         assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::Update)), vec![Effect::ReadUpdate], "the page reads where the update stands");
@@ -9943,7 +9960,7 @@ mod tests {
         }
         assert_eq!(app.state.code, "2580");
         light_on(&mut app, &f, &i, Stop::Hit(Action::Type(Cap::Enter)));
-        assert_eq!(press(&mut app, Key::Power, 0), vec![Effect::Unlock { user: 0, code: "2580".into() }]);
+        assert_eq!(press(&mut app, Key::Power, 0), vec![Effect::Haptic, Effect::Unlock { user: 0, code: "2580".into() }]);
     }
 
     #[test]
@@ -10819,7 +10836,7 @@ mod tests {
         tap(&mut app, &f, &i, Action::Type(Cap::Backspace));
         assert_eq!(app.state.code, "123");
         let fx = tap(&mut app, &f, &i, Action::Type(Cap::Enter));
-        assert_eq!(fx, vec![Effect::Unlock { user: 0, code: "123".into() }]);
+        assert_eq!(fx, vec![Effect::Haptic, Effect::Unlock { user: 0, code: "123".into() }]);
         assert_eq!(app.state.code, "", "what was typed is gone once it is sent");
         assert_eq!(app.state.data, Data::Locked { user: 0, keys: Keys::Digits, checking: true });
         assert!(!keys_shown(&mut app, &f, &i), "nothing more is taken while it is checked");
@@ -10852,7 +10869,7 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Decrypt, W, H, PPD);
         app.data_waiting(Some((0, Keys::Digits)));
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(app.deadline(0), Some(TOAST_MS), "the page says to type one first");
     }
 
@@ -10905,6 +10922,16 @@ mod tests {
         for ch in text.chars() {
             tap(app, f, i, Action::Type(Cap::Char(ch)));
         }
+    }
+
+    #[test]
+    fn the_on_screen_keyboard_taps_the_motor_on_every_key_when_enabled() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Search, &f, &i);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Char('b'))), vec![Effect::Haptic]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Char('f'))), vec![Effect::Haptic]);
+        app.state.vibrate = false;
+        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Char('b'))).is_empty(), "the setting turns it off");
     }
 
     #[test]
@@ -11269,7 +11296,7 @@ mod tests {
         }
         type_text(&mut app, &f, &i, "b");
         let rename = Effect::Rename { path: "/sdcard/a.zip".into(), name: "ab".into() };
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![rename]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, rename]);
         app.renamed(Err(RenameRefused::Failed("rename /sdcard/a.zip to ab: No space left on device (os error 28)".into())), 0);
         assert_eq!(app.screen(), Screen::Rename, "a name refused can be typed again");
         app.toast = None;
@@ -11713,14 +11740,14 @@ mod tests {
             }
         };
         type_in(&mut app, "secret");
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(toast(&app), Some("请输入 8 到 63 位密码"));
         tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Digits)));
         type_in(&mut app, "12");
         let fx = tap(&mut app, &f, &i, Action::Type(Cap::Enter));
         let join = Effect::JoinWlan { ssid: b"Skyward".to_vec(), name: "Skyward".into(), security: Security::Psk, password: Secret("secret12".into()) };
         assert_eq!(format!("{join:?}"), r#"JoinWlan { ssid: [83, 107, 121, 119, 97, 114, 100], name: "Skyward", security: Psk, password: Secret(8 characters) }"#, "what is printed leaves the password out");
-        assert_eq!(fx, vec![join]);
+        assert_eq!(fx, vec![Effect::Haptic, join]);
         assert_eq!(app.screen(), Screen::Wlan, "the WLAN page shows how joining goes");
         assert_eq!((app.state.password.as_str(), app.state.joining.as_ref()), ("", None), "the password is not kept");
         app.set_wlan(connected("Skyward"));
@@ -11783,7 +11810,7 @@ mod tests {
                 tap(app, &f, &i, Action::Type(Cap::Char(ch)));
             }
         };
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(toast(&app), Some("请输入网络名称"));
         type_in(&mut app, "skyward");
         let frame = app.frame(&f, &i);
@@ -11811,14 +11838,14 @@ mod tests {
         type_in(&mut app, "secret");
         tap(&mut app, &f, &i, Action::TypeInto(Field::Name));
         assert_eq!((app.state.adding.as_ref().unwrap().name.as_str(), app.state.password.as_str()), ("skyward", "secret"));
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(toast(&app), Some("请输入 8 到 63 位密码"));
         assert_eq!(app.state.adding.as_ref().unwrap().field, Field::Password, "the keyboard types into the field turned down");
         tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Digits)));
         type_in(&mut app, "12");
         let fx = tap(&mut app, &f, &i, Action::Type(Cap::Enter));
         let join = Effect::JoinWlan { ssid: b"skyward".to_vec(), name: "skyward".into(), security: Security::Psk, password: Secret("secret12".into()) };
-        assert_eq!(fx, vec![join]);
+        assert_eq!(fx, vec![Effect::Haptic, join]);
         assert_eq!(app.screen(), Screen::Wlan, "the WLAN page shows how joining goes");
         assert_eq!((app.state.adding.as_ref(), app.state.password.as_str()), (None, ""), "nothing typed is kept");
     }
@@ -11840,12 +11867,12 @@ mod tests {
         for _ in 0..33 {
             tap(&mut app, &f, &i, Action::Type(Cap::Char('a')));
         }
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(toast(&app), Some("网络名称不能超过 32 个字符"));
         tap(&mut app, &f, &i, Action::Type(Cap::Backspace));
         let fx = tap(&mut app, &f, &i, Action::Type(Cap::Enter));
         let name = "a".repeat(32);
-        assert_eq!(fx, vec![Effect::JoinWlan { ssid: name.clone().into_bytes(), name, security: Security::Open, password: Secret::default() }]);
+        assert_eq!(fx, vec![Effect::Haptic, Effect::JoinWlan { ssid: name.clone().into_bytes(), name, security: Security::Open, password: Secret::default() }]);
     }
 
     #[test]
@@ -11937,7 +11964,7 @@ mod tests {
     #[test]
     fn the_update_page_asks_for_the_newest_system_and_downloads_its_full_package_to_install() {
         let f = fonts();
-        let i = DeviceInfo { os_version: Some("OS3.0.308.0.WMACNXM".into()), ..info() };
+        let i = DeviceInfo { os_version: Some("OS3.0.308.0.WMACNXM".into()), slot: Some(Slot::A), ..info() };
         let mut app = App::new(Screen::Advanced, W, H, PPD);
         app.state.update_server = true;
         app.state.wlan = Some(Wlan::default());
@@ -12112,12 +12139,12 @@ mod tests {
         for (name, said) in refused {
             app.state.new_name = name.into();
             app.toast = None;
-            assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty(), "{name:?} is not renamed to");
+            assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic], "{name:?} is not renamed to");
             assert_eq!(app.toast.as_ref().map(|t| t.0.as_str()), Some(said));
             assert_eq!(app.screen(), Screen::Rename);
         }
         app.state.new_name = "a.zip".into();
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(app.screen(), Screen::FileInfo, "the name left as it was, the page goes");
     }
 

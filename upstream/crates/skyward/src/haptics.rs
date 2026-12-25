@@ -61,8 +61,10 @@ const TICKS_REST: Duration = Duration::from_millis(40);
 pub struct Haptics {
     dev: File,
     click: Click,
-    ticks: Click,
+    ticks: Option<Click>,
     strength: Strength,
+    /// How many i16 words the driver reads from an effect's custom_data.
+    custom_words: usize,
     /// The click playing, by its slot and its count, until it is taken
     /// away; a click taken away early by the next is not taken away again.
     playing: Arc<Mutex<Option<(i16, u64)>>>,
@@ -85,19 +87,27 @@ impl Haptics {
     /// only as it is played.
     pub fn open(cfg: &skyward_config::Haptics) -> Result<Haptics> {
         let (path, dev) = motor()?;
-        let hz = resonance(&cfg.resonance)?;
+        let hz = cfg.resonance.as_deref().map(resonance).transpose()?;
+        let custom_words = cfg.custom_words.unwrap_or(3);
         let click = match cfg.click {
             Some(id) => {
-                eprintln!("haptics {}: clicks with waveform {id}, ticks made for a motor swinging at {hz} Hz", path.display());
+                eprintln!("haptics {}: clicks with waveform {id} ({} custom words)", path.display(), custom_words);
                 Click::Kept(id)
             }
             None => {
-                eprintln!("haptics {}: clicks and ticks made for a motor swinging at {hz} Hz", path.display());
+                let hz = hz.context("a click made from samples needs the motor's resonant frequency")?;
+                eprintln!("haptics {}: clicks made for a motor swinging at {hz} Hz", path.display());
                 Click::Samples { data: made(hz), rate: RATE }
             }
         };
-        let ticks = Click::Samples { data: ticks(hz), rate: TICKS_RATE };
-        Ok(Haptics { dev, click, ticks, strength: cfg.strength, playing: Arc::new(Mutex::new(None)), clicks: 0 })
+        let ticks = match cfg.ticks {
+            Some(id) => {
+                eprintln!("haptics {}: ticks with waveform {id}", path.display());
+                Some(Click::Kept(id))
+            }
+            None => hz.map(|hz| Click::Samples { data: made_ticks(hz), rate: TICKS_RATE }),
+        };
+        Ok(Haptics { dev, click, ticks, strength: cfg.strength, custom_words, playing: Arc::new(Mutex::new(None)), clicks: 0 })
     }
 
     /// One short click at the strength the slider's `position` gives, after
@@ -109,18 +119,24 @@ impl Haptics {
     /// The ticks of the screen going off, as strong as the phone's own
     /// system plays them whatever the slider says. Gives how long they play.
     pub fn ticks(&mut self) -> Result<Duration> {
+        if self.ticks.is_none() {
+            return Ok(Duration::ZERO);
+        }
         self.start(true, TICKS_STRENGTH)
     }
 
     /// Play the ticks, or else the click, at `share` of its full strength,
     /// after taking away what still plays.
     fn start(&mut self, ticks: bool, share: f32) -> Result<Duration> {
+        let effect = if ticks { self.ticks.as_ref() } else { Some(&self.click) };
+        let Some(effect) = effect else {
+            return Ok(Duration::ZERO);
+        };
         let mut playing = self.playing.lock().expect("no thread panics while it holds the click playing");
         if let Some((slot, _)) = playing.take() {
             erase(&self.dev, slot).context("take away the click still playing")?;
         }
-        let effect = if ticks { &self.ticks } else { &self.click };
-        let loaded = upload(&self.dev, effect, share).context("load the click")?;
+        let loaded = upload(&self.dev, effect, share, self.custom_words).context("load the click")?;
         play(&mut self.dev, loaded.slot).context("play the click")?;
         self.clicks += 1;
         let this = (loaded.slot, self.clicks);
@@ -155,6 +171,10 @@ pub fn probe(cfg: &skyward_config::Haptics, position: f32, ticks: bool) -> Resul
     } else {
         ("click", share(&cfg.strength, position), haptics.click(position)?)
     };
+    if length.is_zero() {
+        println!("this motor has no ticks waveform");
+        return Ok(());
+    }
     // Once it has played out, what played goes with the device as the
     // command ends.
     std::thread::sleep(length);
@@ -207,7 +227,7 @@ fn made(hz: f32) -> Vec<i8> {
 
 /// The ticks at [`TICKS_RATE`] for a motor that swings at `hz`, still
 /// between them.
-fn ticks(hz: f32) -> Vec<i8> {
+fn made_ticks(hz: f32) -> Vec<i8> {
     let scale = TICKS_HZ / hz;
     let at = |ms: f32| (ms * scale * TICKS_RATE as f32 / 1000.0).round() as usize;
     let (last, _) = TICKS[TICKS.len() - 1];
@@ -247,18 +267,19 @@ struct Samples {
 /// Load `click` at `share` of its full strength as a custom periodic
 /// effect in a slot of its own. The driver drives the motor at the click's
 /// highest voltage times the magnitude.
-fn upload(dev: &File, click: &Click, share: f32) -> Result<Loaded> {
+fn upload(dev: &File, click: &Click, share: f32, custom_words: usize) -> Result<Loaded> {
     // The driver tells the two kinds apart by the length in bytes of what
     // the effect points to, and loads nothing for any other length, though
     // the upload still succeeds. For a waveform it keeps it reads the
-    // waveform's number from the first of three values and writes how long
-    // it plays into the other two, in whole seconds and then milliseconds.
-    let mut kept: [i16; 3] = [0; 3];
+    // waveform's number from the first value and writes how long it plays
+    // into the next two, in whole seconds and then milliseconds. Some
+    // drivers, like qti-haptics, read a fourth word too.
+    let mut kept = vec![0i16; custom_words];
     let mut samples = Samples { index: 0, length: 0, rate: RATE, data: std::ptr::null() };
     let (len, data) = match click {
         Click::Kept(id) => {
             kept[0] = *id;
-            (std::mem::size_of_val(&kept), kept.as_mut_ptr())
+            (std::mem::size_of_val(&kept[..]), kept.as_mut_ptr())
         }
         Click::Samples { data, rate } => {
             samples.length = u32::try_from(data.len())?;
@@ -296,7 +317,7 @@ fn upload(dev: &File, click: &Click, share: f32) -> Result<Loaded> {
     }
     let length = match click {
         Click::Kept(id) => {
-            let [_, seconds, millis] = kept;
+            let (seconds, millis) = (kept[1], kept[2]);
             let length = Duration::from_secs(u64::try_from(seconds)?) + Duration::from_millis(u64::try_from(millis)?);
             ensure!(!length.is_zero(), "the driver loaded waveform {id} without saying how long it plays");
             length
@@ -343,7 +364,7 @@ mod tests {
     #[test]
     fn the_screen_going_off_ticks_twice_crisply_the_second_lighter() {
         let at = |ms: f32| (ms * TICKS_RATE as f32 / 1000.0).round() as usize;
-        let samples = ticks(TICKS_HZ);
+        let samples = made_ticks(TICKS_HZ);
         let (first, second) = (&samples[..at(12.167)], &samples[at(55.125)..]);
         assert_eq!(samples.len(), at(55.125 + 12.167));
         assert!(samples[at(12.167)..at(55.125)].iter().all(|&s| s == 0), "still between");
@@ -355,7 +376,7 @@ mod tests {
         for (i, (&a, &b)) in first.iter().zip(second).enumerate() {
             assert!((f32::from(a) * 0.79 - f32::from(b)).abs() <= 1.0, "the second is the first at 0.79: {a} and {b} at {i}");
         }
-        assert_eq!(ticks(TICKS_HZ * 2.0).len(), samples.len().div_ceil(2), "a motor twice as quick ticks in half the time");
+        assert_eq!(made_ticks(TICKS_HZ * 2.0).len(), samples.len().div_ceil(2), "a motor twice as quick ticks in half the time");
     }
 
     #[test]
