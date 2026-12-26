@@ -839,7 +839,7 @@ mod tests {
         }
         light_on(&mut app, &f, &i, Stop::Hit(Action::Type(Cap::Enter)));
         let make = Effect::MakeFolder { into: "/sdcard".into(), name: "ab".into() };
-        assert_eq!(press(&mut app, Key::Power, 0), vec![make], "the keys type the name and ask for the folder");
+        assert_eq!(press(&mut app, Key::Power, 0), vec![Effect::Haptic, make], "the keys type the name and ask for the folder");
     }
 
     #[test]

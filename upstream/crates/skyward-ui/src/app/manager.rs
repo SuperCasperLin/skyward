@@ -956,7 +956,7 @@ mod tests {
         assert_eq!(&*app.frame(&f, &i).title, "新建文件夹");
         type_text(&mut app, &f, &i, "zips");
         let make = Effect::MakeFolder { into: "/sdcard".into(), name: "zips".into() };
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![make]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, make]);
         assert_eq!(app.screen(), Screen::NewFolder, "the page stays until it hears how that went");
         listed.push(entry("zips", folder(0)));
         app.set_files("/sdcard".into(), Ok(listed), LISTED);
@@ -1026,13 +1026,13 @@ mod tests {
             app.state.new_name = name.into();
             app.toast = None;
             app.refresh();
-            assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty(), "{name:?} makes nothing");
+            assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic], "{name:?} makes nothing");
             assert_eq!((app.screen(), toast(&app)), (Screen::NewFolder, Some(why)), "{name:?}");
         }
         app.state.new_name = "dcim".into();
         app.refresh();
         let make = Effect::MakeFolder { into: "/sdcard".into(), name: "dcim".into() };
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![make], "a name not listed is the folder's to take or turn down");
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, make], "a name not listed is the folder's to take or turn down");
         for (refused, why) in [
             (FolderRefused::Taken, "该文件夹中已有\"dcim\""),
             (FolderRefused::ReadOnly, "此位置为只读，无法新建文件夹"),

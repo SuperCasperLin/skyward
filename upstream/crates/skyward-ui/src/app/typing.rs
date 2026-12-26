@@ -512,7 +512,7 @@ mod tests {
         assert_eq!(app.deadline(1000), Some(1000 + REPEAT_DELAY_MS), "time passes again when it is to erase");
         assert!(app.tick(1000 + REPEAT_DELAY_MS - 1).is_empty());
         assert_eq!(app.state.search, "abcdefgh");
-        assert!(app.tick(1000 + REPEAT_DELAY_MS).is_empty(), "the motor stays still");
+        assert_eq!(app.tick(1000 + REPEAT_DELAY_MS), vec![Effect::Haptic], "the motor taps as the erase repeats");
         assert_eq!(app.state.search, "abcdefg", "held long enough, it erases");
         assert_eq!(app.deadline(1000 + REPEAT_DELAY_MS), Some(1000 + REPEAT_DELAY_MS + REPEAT_MS));
         app.tick(1000 + REPEAT_DELAY_MS + REPEAT_MS - 1);
@@ -842,7 +842,7 @@ mod tests {
         app.touch(Touch::Up(0), &f, 3050);
         assert_eq!(app.state.new_name.caret(), 6);
         let rename = Effect::Rename { path: "/sdcard/a.zip".into(), name: "ab.zip".into() };
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![rename]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, rename]);
     }
 
     #[test]
@@ -988,7 +988,7 @@ mod tests {
         tap(&mut app, &f, &i, Action::Type(Cap::Backspace));
         assert_eq!((naming(&app).field, naming(&app).note.as_str()), (BackupField::Note, "rooed"));
         check_drawn(&mut app, &f, &i, 2100);
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!((app.state.backup_name.as_deref(), app.state.backup_note.as_deref()), (Some("my stock"), Some("rooed")));
     }
 

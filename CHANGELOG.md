@@ -17,11 +17,12 @@
   首页侧边返回、按压 60ms 与震动（解密键、滑动确认成功、锁屏键）、更新日志页（`changelog.rs`）、
   署名、自有更新仓库、Windows 可移植补丁、字体子集脚本（并从 0.6.1 全量字体重做子集）。
 - 为 Rust 1.99 构建环境做了少量 API 兼容改写（`Result<!>`、`trim_*`、`Vec::from_fn`、`bool::toggle`）。
+- 同步手感优化：首页也接住边缘滑动（照常给马达反馈并回弹边缘，不返回）；软键盘（Wi-Fi 密码、搜索、命名/重命名等）每键轻震，遵循「触摸振动」开关与强度。
 
 ### 状态
 
 - `cargo ndk check -p skyward` 通过；真机测试 **516 通过 / 0 失败**（`skyward-ui`，字体/源码目录经 `SKYWARD_FONT_DIR` / `SKYWARD_CRATE_DIR` 提供）。
-- 镜像已打包：`SW-v0.6.1-nuwa-v0.4.0.img`（sha256 `3f9689708deac1ef7e6627d4d34ed51a2229e4c0ded7d89d1fece9b142e6bc90`），待真机刷入验收。
+- 镜像已打包：`SW-v0.6.1-nuwa-v0.4.0.img`（sha256 `fb780334e0b46d7e81f325d97a8a5435eb45fa8e716da40cdf56198683977677`），待真机刷入验收。
 
 ## [SW-v0.3.1-nuwa-v0.3.2] — 2026-11-22
 

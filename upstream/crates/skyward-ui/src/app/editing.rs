@@ -782,13 +782,13 @@ mod tests {
             app.state.new_name = name.into();
             app.toast = None;
             app.refresh();
-            assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty(), "{name:?} makes nothing");
+            assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic], "{name:?} makes nothing");
             assert_eq!((app.screen(), toast(&app)), (Screen::NewFile, Some(why)), "{name:?}");
         }
         app.state.new_name = "run.sh".into();
         app.refresh();
         let make = Effect::MakeFile { into: "/sdcard".into(), name: "run.sh".into() };
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![make]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, make]);
         assert_eq!(app.screen(), Screen::NewFile, "the page stays until it hears how that went");
         for (refused, why) in [
             (FolderRefused::Taken, "该文件夹中已有\"run.sh\""),

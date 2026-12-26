@@ -166,9 +166,10 @@ impl App {
                 } else {
                     None
                 };
-                // The first page has nothing to go back to: its edges are
-                // like the rest of it.
-                let at_edge = side.filter(|_| self.can_edge_back());
+                // The first page catches an edge swipe too, as the rest
+                // do: the hand expects the cue and the motor's tap, even
+                // where there is nowhere to go back to.
+                let at_edge = side;
                 // A swipe in from an edge goes back over whatever the page is
                 // doing: a finger landing there leaves a gliding or springing
                 // page alone until it drags the page, and presses nothing.
@@ -417,9 +418,11 @@ impl App {
                         _ => self.settle_fold(now),
                     }
                 }
-                Drag::Edge { armed: true, .. } => fx.extend(self.back(now)),
+                Drag::Edge { armed: true, .. } if self.can_edge_back() => fx.extend(self.back(now)),
                 Drag::Edge { start, from_left, x, cy, .. } => {
-                    // Short of going back, the cue sinks back into the edge.
+                    // Short of going back — or on the first page, where an
+                    // armed cue has nowhere to go — the cue sinks back into
+                    // the edge instead of vanishing.
                     let travel = if from_left { x - start } else { start - x };
                     let depth = widgets::back_cue_depth(&t, travel);
                     self.cue = Some((from_left, cy, Spring::new(now, depth, 0.0, 0.15)));
@@ -878,16 +881,19 @@ mod tests {
     }
 
     #[test]
-    fn the_first_page_has_no_edge_swipe_back() {
+    fn the_first_page_catches_an_edge_swipe_without_going_back() {
         let f = fonts();
         let mut app = App::new(Screen::Home, W, H, PPD);
+        let before = app.top().1;
         app.touch(Touch::Down(0, 10.0, 1600.0), &f, 0);
         app.touch(Touch::Move(0, 80.0, 1600.0), &f, 8);
-        assert!(app.touch(Touch::Move(0, 400.0, 1600.0), &f, 16).is_empty(), "no tap of the motor");
-        assert!(!matches!(app.drag, Drag::Edge { .. }), "no cue");
+        assert!(matches!(app.drag, Drag::Edge { from_left: true, .. }), "the first page takes the swipe too");
+        assert_eq!(app.touch(Touch::Move(0, 400.0, 1600.0), &f, 16), vec![Effect::Haptic], "and the motor still taps as the cue arms");
+        assert_eq!(app.top().1, before, "the page under the finger has not scrolled");
+        assert!(matches!(app.drag, Drag::Edge { armed: true, .. }), "the cue still arms, though it opens nothing");
         app.touch(Touch::Up(0), &f, 24);
-        assert_eq!(app.screen(), Screen::Home);
-        assert_eq!(app.deadline(24), app.idle_due(), "nothing left on screen to settle");
+        assert_eq!(app.screen(), Screen::Home, "and there is nowhere to go back to");
+        assert!(app.cue.is_some(), "the cue sinks back into the edge instead of vanishing");
     }
 
     #[test]

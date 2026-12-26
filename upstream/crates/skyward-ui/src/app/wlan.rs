@@ -200,7 +200,7 @@ mod tests {
             }
         };
         type_in(&mut app, "secret");
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(toast(&app), Some("请输入 8 到 63 位密码"));
         tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Digits)));
         type_in(&mut app, "12");
@@ -211,7 +211,7 @@ mod tests {
             r#"JoinWlan { ssid: [83, 107, 121, 119, 97, 114, 100], name: "Skyward", security: Psk, password: Secret(8 characters), hidden: false }"#,
             "what is printed leaves the password out"
         );
-        assert_eq!(fx, vec![join]);
+        assert_eq!(fx, vec![Effect::Haptic, join]);
         assert_eq!(app.screen(), Screen::Wlan, "the WLAN page shows how joining goes");
         assert_eq!((app.state.password.as_str(), app.state.joining.as_ref()), ("", None), "the password typed is not held on to");
         app.set_wlan(connected("Skyward"), 0);
@@ -275,7 +275,7 @@ mod tests {
                 tap(app, &f, &i, Action::Type(Cap::Char(ch)));
             }
         };
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(toast(&app), Some("请输入网络名称"));
         type_in(&mut app, "skyward");
         let frame = app.frame(&f, &i);
@@ -303,14 +303,14 @@ mod tests {
         type_in(&mut app, "secret");
         tap(&mut app, &f, &i, Action::TypeInto(Field::Name));
         assert_eq!((app.state.adding.as_ref().unwrap().name.as_str(), app.state.password.as_str()), ("skyward", "secret"));
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(toast(&app), Some("请输入 8 到 63 位密码"));
         assert_eq!(app.state.adding.as_ref().unwrap().field, Field::Password, "the keyboard types into the field turned down");
         tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Digits)));
         type_in(&mut app, "12");
         let fx = tap(&mut app, &f, &i, Action::Type(Cap::Enter));
         let join = Effect::JoinWlan { ssid: b"skyward".to_vec(), name: "skyward".into(), security: Security::Psk, password: Secret("secret12".into()), hidden: false };
-        assert_eq!(fx, vec![join]);
+        assert_eq!(fx, vec![Effect::Haptic, join]);
         assert_eq!(app.screen(), Screen::Wlan, "the WLAN page shows how joining goes");
         assert_eq!((app.state.adding.as_ref(), app.state.password.as_str()), (None, ""), "nothing typed is kept");
     }
@@ -332,12 +332,12 @@ mod tests {
         for _ in 0..33 {
             tap(&mut app, &f, &i, Action::Type(Cap::Char('a')));
         }
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!(toast(&app), Some("网络名称不能超过 32 个字符"));
         tap(&mut app, &f, &i, Action::Type(Cap::Backspace));
         let fx = tap(&mut app, &f, &i, Action::Type(Cap::Enter));
         let name = "a".repeat(32);
-        assert_eq!(fx, vec![Effect::JoinWlan { ssid: name.clone().into_bytes(), name, security: Security::Open, password: Secret::default(), hidden: false }]);
+        assert_eq!(fx, vec![Effect::Haptic, Effect::JoinWlan { ssid: name.clone().into_bytes(), name, security: Security::Open, password: Secret::default(), hidden: false }]);
     }
 
     #[test]
@@ -517,14 +517,14 @@ mod tests {
         // A password typed and refused shows on the network's row, as one
         // typed for a network joined for the first time does.
         type_in(&mut app, &f, &i, "wrongpassword");
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![join("Home", Security::Psk, "wrongpassword", false)]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, join("Home", Security::Psk, "wrongpassword", false)]);
         app.set_wlan(joining(&near, "Home", Joining::Joining), 0);
         app.set_wlan(joining(&near, "Home", Joining::WrongPassword), 0);
         assert_eq!(app.screen(), Screen::Wlan);
         tap(&mut app, &f, &i, Action::OpenJoined);
         assert_eq!(app.screen(), Screen::WlanPassword);
         type_in(&mut app, &f, &i, "rightpassword");
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![join("Home", Security::Psk, "rightpassword", false)]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, join("Home", Security::Psk, "rightpassword", false)]);
         app.set_wlan(joining(&near, "Home", Joining::Joining), 0);
         assert_eq!(app.state.saved.all(), [kept("Home", "old-password")], "not before the network takes it");
         // The runtime tells what the network was joined with.

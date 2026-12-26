@@ -505,7 +505,7 @@ mod tests {
         tap(&mut app, &f, &i, Action::Type(Cap::Space));
         tap(&mut app, &f, &i, Action::TypeIntoBackup(BackupField::Note));
         type_text(&mut app, &f, &i, "rooted");
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic]);
         assert_eq!((app.screen(), &app.state.naming), (Screen::Backup, &None));
         assert_eq!((app.state.backup_name.as_deref(), app.state.backup_note.as_deref()), (Some("stock"), Some("rooted")), "without the space after it");
         // The page opens again from what was typed, on the field touched,
@@ -543,17 +543,17 @@ mod tests {
         tap(&mut app, &f, &i, Action::NameBackup(BackupField::Name));
         let untyped = Naming { of: Some((Place::Storage, entry.name.clone())), name: Line::default(), note: Line::default(), field: BackupField::Name };
         assert_eq!(app.state.naming, Some(untyped));
-        assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty(), "as the backup has them, nothing is written");
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic], "as the backup has them, nothing is written");
         assert_eq!(app.screen(), Screen::RestoreBackup);
         tap(&mut app, &f, &i, Action::NameBackup(BackupField::Name));
         type_text(&mut app, &f, &i, "daily");
         let call = Effect::NameBackup { place: Place::Storage, folder: entry.name.clone(), name: Some("daily".into()), note: None };
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![call.clone()]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, call.clone()]);
         assert_eq!(app.screen(), Screen::BackupName, "the page stays until it hears how that went");
         app.backup_named(Err("put .backup.toml.0.saving in place of backup.toml: Read-only file system (os error 30)".into()), 0);
         assert!(toast(&app).is_some_and(|t| t.starts_with("保存失败：put .backup.toml.0.saving")), "{:?}", app.toast);
         assert_eq!(app.screen(), Screen::BackupName, "not written, the name can be sent again");
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![call]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, call]);
         app.backup_named(Ok(()), 0);
         assert_eq!((app.screen(), toast(&app), &app.state.naming), (Screen::RestoreBackup, Some("已保存"), &None));
         let name = |e: &BackupEntry| e.held.as_ref().unwrap().name.clone();
@@ -570,7 +570,7 @@ mod tests {
         tap(&mut app, &f, &i, Action::TypeIntoBackup(BackupField::Note));
         type_text(&mut app, &f, &i, "rooted");
         let call = Effect::NameBackup { place: Place::Storage, folder: entry.name, name: None, note: Some("rooted".into()) };
-        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![call]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::Haptic, call]);
     }
 
     #[test]

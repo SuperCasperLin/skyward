@@ -397,14 +397,6 @@ impl App {
             // A key let go once the screen lock takes nothing types nothing.
             Action::Type(_) if self.screen() == Screen::Decrypt && !self.lock_takes() => {}
             Action::Type(cap) if self.screen() == Screen::SetCode => return self.code_typed(cap),
-            // The decrypt keypad shares the lock screen's keys, so give it
-            // the lock screen's feel too: every key, Enter included, answers
-            // with the same short tap of the motor.
-            Action::Type(cap) if self.screen() == Screen::Decrypt => {
-                let mut fx = self.buzz();
-                fx.extend(self.type_key(cap, now));
-                return fx;
-            }
             Action::Type(cap) if self.screen() == Screen::Terminal => return self.term_typed(cap, now),
             Action::Type(cap) if self.screen() == Screen::Editor => self.edit_typed(cap, now),
             Action::Type(cap) => return self.type_key(cap, now),
@@ -747,8 +739,11 @@ impl App {
 
     /// A key of the on-screen keyboard. A capital lasts one letter; return
     /// opens the first result of a search, and runs a terminal's command.
+    /// Every key answers with a tap of the motor, as the lock screen's own
+    /// keypad does, when the settings have it on.
     fn type_key(&mut self, cap: Cap, now: u64) -> Vec<Effect> {
         let (l, layer) = (self.state.lang, self.state.layer);
+        let mut fx = self.buzz();
         if self.screen() == Screen::Decrypt {
             self.entering();
         }
@@ -768,13 +763,15 @@ impl App {
             Cap::Enter => match self.screen() {
                 Screen::Search => {
                     if let Some(first) = search::find_on(&self.state.search, l, |screen| self.state.offers(screen)).first() {
-                        return self.act(Action::Open(first.screen), now);
+                        fx.extend(self.act(Action::Open(first.screen), now));
+                        return fx;
                     }
                 }
                 Screen::Decrypt if self.state.code.is_empty() => self.say(l.pick(texts::toast::ENTER_LOCK), now),
                 Screen::Decrypt => {
                     let code = std::mem::take(&mut self.state.code);
-                    return self.unlock(code);
+                    fx.extend(self.unlock(code));
+                    return fx;
                 }
                 // A name the folder cannot take is turned down here, in
                 // the user's words; an unchanged one leaves the page.
@@ -786,9 +783,15 @@ impl App {
                         "" => self.say(l.pick(texts::toast::ENTER_NAME), now),
                         "." | ".." => self.say(l.pick(texts::toast::NAME_DOTS), now),
                         _ if name.contains('/') => self.say(l.pick(texts::toast::NAME_SLASH), now),
-                        _ if name == *current => return self.back(now),
+                        _ if name == *current => {
+                            fx.extend(self.back(now));
+                            return fx;
+                        }
                         _ if taken => self.say_taken(now),
-                        _ => return vec![Effect::Rename { path: self.entry_path(), name }],
+                        _ => {
+                            fx.push(Effect::Rename { path: self.entry_path(), name });
+                            return fx;
+                        }
                     }
                 }
                 // So is the name of a folder or a file to make, which the
@@ -802,11 +805,20 @@ impl App {
                         "." | ".." => self.say(l.pick(texts::toast::NAME_DOTS), now),
                         _ if name.contains('/') => self.say(l.pick(texts::toast::NAME_SLASH), now),
                         _ if taken => self.say_taken(now),
-                        _ if screen == Screen::NewFolder => return vec![Effect::MakeFolder { into, name }],
-                        _ => return vec![Effect::MakeFile { into, name }],
+                        _ if screen == Screen::NewFolder => {
+                            fx.push(Effect::MakeFolder { into, name });
+                            return fx;
+                        }
+                        _ => {
+                            fx.push(Effect::MakeFile { into, name });
+                            return fx;
+                        }
                     }
                 }
-                Screen::BackupName => return self.backup_name_typed(now),
+                Screen::BackupName => {
+                    fx.extend(self.backup_name_typed(now));
+                    return fx;
+                }
                 // A password the network's protection cannot take is turned
                 // down here; one it can goes, and the WLAN page shows how
                 // joining goes.
@@ -816,7 +828,7 @@ impl App {
                         Some(why) => self.say(why, now),
                         None => {
                             let password = Secret(self.state.password.take());
-                            let mut fx = self.back(now);
+                            fx.extend(self.back(now));
                             fx.push(self.join_wlan(network.ssid, network.name, network.security, password, false));
                             return fx;
                         }
@@ -846,7 +858,7 @@ impl App {
                                 true => Secret(self.state.password.take()),
                                 false => Secret::default(),
                             };
-                            let mut fx = self.back(now);
+                            fx.extend(self.back(now));
                             fx.push(self.join_wlan(name.clone().into_bytes(), name, security, password, false));
                             return fx;
                         }
@@ -863,7 +875,7 @@ impl App {
         } else {
             self.refresh();
         }
-        Vec::new()
+        fx
     }
 
     /// What a swipe-to-confirm control slid to its end does.
