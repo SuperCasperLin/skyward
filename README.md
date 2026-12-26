@@ -92,7 +92,7 @@ bash build.sh pack       # 只重新打包（复用已有二进制）
 单独拷出来也知道是哪一版。
 
 ```
-918089c69342f0e6bbe5716090f1a27463f4de6f3965098baa81b0c8ccc828dc  SW-v0.2.0-nuwa-v0.2.4.img
+e21e429183aae6ddc1cda212d9e0dd234042d8d5091f75e59b8c8f851097549b  SW-v0.6.1-nuwa-v0.4.0.img
 ```
 
 ## 刷入与回退
@@ -101,8 +101,9 @@ bash build.sh pack       # 只重新打包（复用已有二进制）
 
 ```bash
 adb reboot bootloader
-fastboot flash recovery SW-v0.2.0-nuwa-v0.2.4.img
-fastboot reboot recovery
+fastboot flash recovery_a SW-v0.6.1-nuwa-v0.4.0.img
+fastboot flash recovery_b SW-v0.6.1-nuwa-v0.4.0.img
+fastboot reboot
 ```
 
 `recovery` 是独立分区（不在 `boot`/`init_boot` 里），所以刷它**不影响系统**，
@@ -118,6 +119,9 @@ fastboot reboot recovery
 - `SW-v0.2.0-nuwa-v0.2.2` —— 第四版：加锁屏（上滑解锁 / 数字密码）
 - `SW-v0.2.0-nuwa-v0.2.3` —— 第五版：磨砂背景跟着会动的页面每 250 ms 低频刷新
 - `SW-v0.2.0-nuwa-v0.2.4` —— 第六版：60 fps 实时磨砂背景，修开机与电源键的锁屏状态
+- `SW-v0.3.1-nuwa-v0.3.1` —— 基线上移到上游 v0.3.1
+- `SW-v0.3.1-nuwa-v0.3.2` —— 震动统一、更新日志、按压 60 ms、字体 `®` 修复
+- `SW-v0.6.1-nuwa-v0.4.0` —— 基线上移到上游 v0.6.1：15 语言界面、新 UI 架构、AGPL；首页侧滑与软键盘震动
 
 上游发新版后重新定基，编号随之变成 `SW-v0.3.0-nuwa-v0.1.0` 这样的形式，一眼能看出
 基于哪个上游、自己改到第几轮。

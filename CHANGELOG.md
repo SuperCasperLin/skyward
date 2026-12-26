@@ -3,7 +3,7 @@
 本项目的版本号为 `SW-v<上游基线>-nuwa-v<本移植版本>`。格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
-## [SW-v0.6.1-nuwa-v0.4.0] — 未发布
+## [SW-v0.6.1-nuwa-v0.4.0] — 2026-12-26
 
 上游基线从 v0.3.1 升到 v0.6.1，移植版本号 `0.4.0`；在线更新发行号同为 `0.4.0`。
 
@@ -19,10 +19,15 @@
 - 为 Rust 1.99 构建环境做了少量 API 兼容改写（`Result<!>`、`trim_*`、`Vec::from_fn`、`bool::toggle`）。
 - 同步手感优化：首页也接住边缘滑动（照常给马达反馈并回弹边缘，不返回）；软键盘（Wi-Fi 密码、搜索、命名/重命名等）每键轻震，遵循「触摸振动」开关与强度。
 
-### 状态
+### 验证与发布
 
 - `cargo ndk check -p skyward` 通过；真机测试 **516 通过 / 0 失败**（`skyward-ui`，字体/源码目录经 `SKYWARD_FONT_DIR` / `SKYWARD_CRATE_DIR` 提供）。
-- 镜像已打包：`SW-v0.6.1-nuwa-v0.4.0.img`（sha256 `fb780334e0b46d7e81f325d97a8a5435eb45fa8e716da40cdf56198683977677`），待真机刷入验收。
+- 镜像：`SW-v0.6.1-nuwa-v0.4.0.img`（sha256 `e21e429183aae6ddc1cda212d9e0dd234042d8d5091f75e59b8c8f851097549b`）。
+  双槽刷入并进 Recovery 验收：显示/锁屏解密/AOD、15 语言界面、更新日志、首页边缘手势与软键盘震动均正常；运行中二进制与字体哈希和镜像一致。
+- 发布：tag `v0.4.0`；GitHub Release 附件：卡刷包 `SW-v0.6.1-nuwa-v0.4.0-flashable.zip`
+  （sha256 `c91983cbfd291e1fa603f004ae3f098dbb1c43c8d3b9dbe72033bee232eaad1f`）、
+  在线更新包 `skyward-v0.4.0-nuwa-OS3.0.312.0.WMBCNXM.zip`
+  （sha256 `0643497068229218cb41642a1bf0cf9bed262a8d1f3b66e8fb45923d20b2dea6`）与 `SHA256SUMS`。
 
 ## [SW-v0.3.1-nuwa-v0.3.2] — 2026-11-22
 
