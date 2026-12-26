@@ -1,6 +1,75 @@
 use crate::color::{blend_over, blend_px, Rgba};
 use crate::font::{Face, SUBPIXELS};
 use ab_glyph::{Font, GlyphId, PxScale, ScaleFont};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::thread::ThreadId;
+
+/// Whether a preview has asked for the texts drawn on any thread: the
+/// recovery asks for none, and keeps none.
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+/// What is kept of the texts drawn, for each thread a preview has asked
+/// for its texts on.
+static WATCHED: Mutex<Vec<(ThreadId, Watched)>> = Mutex::new(Vec::new());
+
+fn watches() -> MutexGuard<'static, Vec<(ThreadId, Watched)>> {
+    WATCHED.lock().expect("no thread stops while it notes a text")
+}
+
+/// Note what a text drawn did, where a preview watches this thread's.
+fn watched(note: impl FnOnce(&mut Watched)) {
+    if !WATCHING.load(Ordering::Relaxed) {
+        return;
+    }
+    let me = std::thread::current().id();
+    if let Some((_, mine)) = watches().iter_mut().find(|(thread, _)| *thread == me) {
+        note(mine);
+    }
+}
+
+/// What a preview is told of the texts drawn: by it, it tells of a
+/// translation too long for its place.
+#[derive(Default)]
+pub struct Watched {
+    /// The texts that did not fit the room they were given, and were cut
+    /// short with an ellipsis.
+    pub cut: BTreeSet<String>,
+    /// The texts set smaller than their place sets them, to fit it, and
+    /// the smallest part of their size each was set at.
+    pub smaller: BTreeMap<String, f32>,
+    /// Every text drawn, with where its ink lies.
+    pub drawn: Vec<Drawn>,
+}
+
+/// A text drawn, and the box its ink lies in on a canvas `canvas` wide and
+/// tall: from the baseline up to the height of its capitals.
+pub struct Drawn {
+    pub text: String,
+    pub canvas: (u32, u32),
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
+    pub bottom: f32,
+}
+
+/// Keep what is drawn of texts on this thread from now on, for
+/// [`take_watched`].
+pub fn watch_texts() {
+    let me = std::thread::current().id();
+    let mut watches = watches();
+    watches.retain(|(thread, _)| *thread != me);
+    watches.push((me, Watched::default()));
+    WATCHING.store(true, Ordering::Relaxed);
+}
+
+/// What was drawn of texts on this thread since this was last asked.
+pub fn take_watched() -> Watched {
+    let mut taken = Watched::default();
+    watched(|mine| taken = std::mem::take(mine));
+    taken
+}
 
 /// A straight-alpha RGBA8 raster target. All primitives are antialiased via
 /// signed-distance coverage so the same code produces crisp output on the
@@ -179,6 +248,22 @@ impl Canvas {
         }
     }
 
+    /// Copy the whole `src` canvas into this canvas with its top-left at `(dst_x, dst_y)`.
+    pub fn blit_at(&mut self, src: &Canvas, dst_x: u32, dst_y: u32) {
+        assert!(self.whole() && src.whole(), "blit_at requires whole canvases");
+        if dst_x >= self.w || dst_y >= self.h || src.w == 0 || src.h == 0 {
+            return;
+        }
+        let copy_w = src.w.min(self.w - dst_x) as usize;
+        let copy_h = src.h.min(self.h - dst_y);
+        let row_bytes = copy_w * 4;
+        for row in 0..copy_h {
+            let from = (row * src.w) as usize * 4;
+            let to = (((dst_y + row) * self.w + dst_x) as usize) * 4;
+            self.data[to..to + row_bytes].copy_from_slice(&src.data[from..from + row_bytes]);
+        }
+    }
+
     /// The rows of `y0..y1` this canvas holds.
     #[inline]
     fn rows(&self, y0: i32, y1: i32) -> (i32, i32) {
@@ -227,10 +312,20 @@ impl Canvas {
         for px in self.data.as_chunks_mut::<4>().0 {
             *px = [color.r, color.g, color.b, color.a];
         }
+        self.covered(0.0, 0.0, self.w as f32, self.h as f32);
+    }
+
+    /// The texts drawn in this box are under a colour now: a preview
+    /// watching the texts drawn is no longer told of them.
+    fn covered(&self, x: f32, y: f32, w: f32, h: f32) {
+        let size = (self.w, self.h);
+        let under = |d: &Drawn| d.canvas == size && d.left >= x && d.right <= x + w && d.top >= y && d.bottom <= y + h;
+        watched(|w| w.drawn.retain(|drawn| !under(drawn)));
     }
 
     /// Overwrite a pixel-aligned rectangle with `color`.
     pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Rgba) {
+        self.covered(x, y, w, h);
         let (x0, x1) = self.columns(x.floor().max(0.0) as i32, (x + w).ceil().max(0.0) as i32);
         let (y0, y1) = self.rows(y.floor().max(0.0) as i32, (y + h).ceil().max(0.0) as i32);
         if x0 >= x1 {
@@ -529,10 +624,7 @@ impl Canvas {
         if px.is_empty() {
             return 0.0;
         }
-        let sum: f64 = px
-            .iter()
-            .map(|p| p[0] as f64 * 0.2126 + p[1] as f64 * 0.7152 + p[2] as f64 * 0.0722)
-            .sum();
+        let sum: f64 = px.iter().map(|p| p[0] as f64 * 0.2126 + p[1] as f64 * 0.7152 + p[2] as f64 * 0.0722).sum();
         (sum / px.len() as f64) as f32
     }
 
@@ -800,6 +892,9 @@ impl Canvas {
 
     /// A rounded rectangle in one colour.
     pub fn fill_round_rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, color: Rgba) {
+        if color.a == 255 {
+            self.covered(x, y, w, h);
+        }
         self.fill_round_rect_graded(x, y, w, h, r, &|_| color);
     }
 
@@ -1232,7 +1327,8 @@ impl Canvas {
         let scale = face.scale(px);
         let sf = face.font.as_scaled(scale);
         let (ell, ell_w) = face.glyph('…', scale);
-        let limit = max_w.map(|m| x + m);
+        // A text that fits is drawn whole; one that does not ends in "…".
+        let limit = max_w.filter(|&m| self.text_width(face, text, px) > m).map(|m| x + m);
         let chars: Vec<char> = text.chars().collect();
         let mut pen = x;
         let mut prev: Option<GlyphId> = None;
@@ -1246,6 +1342,9 @@ impl Canvas {
                 if pen + aw + if more { ell_w } else { 0.0 } > lim {
                     self.glyph(face, ell, scale, pen, baseline, ink);
                     pen += ell_w;
+                    watched(|w| {
+                        w.cut.insert(text.to_string());
+                    });
                     break;
                 }
             }
@@ -1253,6 +1352,10 @@ impl Canvas {
             pen += aw;
             prev = Some(id);
         }
+        watched(|w| {
+            let (text, canvas) = (text.to_string(), (self.w, self.h));
+            w.drawn.push(Drawn { text, canvas, left: x, right: pen, top: baseline - face.cap(px), bottom: baseline });
+        });
         pen - x
     }
 
@@ -1272,6 +1375,29 @@ impl Canvas {
     pub fn text_center(&mut self, face: &Face, text: &str, cx: f32, cy: f32, px: f32, color: Rgba) {
         let w = self.text_width(face, text, px);
         self.text_vc(face, text, cx - w / 2.0, cy, px, color, None);
+    }
+
+    /// Text centred on (`cx`, `cy`) in a room `max_w` wide, as a button's
+    /// label is: one wider than the room at `px` is set as much smaller
+    /// as fits it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_center_in(&mut self, face: &Face, text: &str, cx: f32, cy: f32, px: f32, color: Rgba, max_w: f32) {
+        self.text_center(face, text, cx, cy, self.fitting(face, text, px, max_w), color);
+    }
+
+    /// The size `text` is set at in a room `max_w` wide: `px`, or as much
+    /// smaller as fits it there.
+    pub fn fitting(&self, face: &Face, text: &str, px: f32, max_w: f32) -> f32 {
+        let w = self.text_width(face, text, px);
+        if w <= max_w {
+            return px;
+        }
+        let part = max_w / w;
+        watched(|w| {
+            let least = w.smaller.entry(text.to_string()).or_insert(part);
+            *least = least.min(part);
+        });
+        px * part
     }
 
     /// Glyph `id` with its pen position at (`x`, `baseline`), from its ink
@@ -1429,7 +1555,7 @@ fn near_segment(x0: f32, y0: f32, x1: f32, y1: f32, y: f32, reach: f32) -> Optio
 
 /// How many deviations out a shadow reaches: beyond, under a 255th of its
 /// colour is left.
-const SHADOW_REACH: f32 = 3.0;
+pub const SHADOW_REACH: f32 = 3.0;
 
 /// The complementary error function, for `x` from 0 on, by a rational
 /// approximation good to 1.5e-7.
@@ -1465,38 +1591,6 @@ mod tests {
         assert_eq!(&pixels[..3], &[10, 20, 30], "the color whatever the alpha, as the panel shows it");
         assert_eq!(&pixels[15..18], &[200, 100, 50]);
         assert_eq!(&pixels[3..6], &[243, 243, 243]);
-    }
-
-    #[test]
-    fn colours_are_pushed_away_from_their_own_grey() {
-        let one = |px: [u8; 4], amount: f32| {
-            let mut c = Canvas::filled(1, 1, Rgba::rgb(0, 0, 0));
-            c.data[..4].copy_from_slice(&px);
-            c.saturate(amount);
-            [c.data[0], c.data[1], c.data[2]]
-        };
-        // A red the blur has faded comes back deepened: its grey, which is
-        // what a blur would have left of it, stays where it is, and the
-        // distance from that grey grows.
-        assert_eq!(one([200, 100, 100, 255], 1.0), [200, 100, 100], "1.0 leaves it as it was");
-        assert_eq!(one([200, 100, 100, 255], 0.0), [130, 130, 130], "0.0 is the grey a blur leaves");
-        assert_eq!(one([200, 100, 100, 255], 1.5), [235, 85, 85], "1.5 deepens what the pane shows");
-        assert_eq!(one([243, 243, 243, 255], 1.5), [243, 243, 243], "a grey has no colour to deepen");
-    }
-
-    #[test]
-    fn the_light_a_pane_carries_is_read_by_the_eyes_weights() {
-        let of = |px: [u8; 4]| {
-            let mut c = Canvas::filled(1, 1, Rgba::rgb(0, 0, 0));
-            c.data[..4].copy_from_slice(&px);
-            c.luma()
-        };
-        assert!((of([255, 255, 255, 255]) - 255.0).abs() < 0.01, "white is all the light");
-        assert!(of([0, 0, 0, 255]) < 0.01, "black is none of it");
-        // Green carries most of it, then red, then blue.
-        assert!((of([0, 255, 0, 255]) - 182.4).abs() < 0.1);
-        assert!((of([255, 0, 0, 255]) - 54.2).abs() < 0.1);
-        assert!((of([0, 0, 255, 255]) - 18.4).abs() < 0.1);
     }
 
     #[test]
@@ -1626,6 +1720,50 @@ mod tests {
         let part = src.crop(1, 2, 1, 3);
         assert_eq!((part.w, part.h), (1, 3));
         assert_eq!(part.data.chunks(4).map(|p| p[0]).collect::<Vec<_>>(), [2, 3, 4]);
+    }
+
+    #[test]
+    fn blit_at_copies_rows_into_offset_pane() {
+        let mut dst = Canvas::filled(6, 4, Rgba::rgb(0, 0, 0));
+        let src = Canvas::filled(2, 2, Rgba::rgb(90, 120, 150));
+        dst.blit_at(&src, 3, 1);
+        let at = |x: usize, y: usize| (y * 6 + x) * 4;
+        assert_eq!(dst.data[at(3, 0)], 0);
+        assert_eq!(dst.data[at(3, 1)..at(3, 1) + 4], [90, 120, 150, 255]);
+        assert_eq!(dst.data[at(4, 2)..at(4, 2) + 4], [90, 120, 150, 255]);
+        assert_eq!(dst.data[at(5, 2)], 0);
+    }
+
+    #[test]
+    fn colours_are_pushed_away_from_their_own_grey() {
+        let one = |px: [u8; 4], amount: f32| {
+            let mut c = Canvas::filled(1, 1, Rgba::rgb(0, 0, 0));
+            c.data[..4].copy_from_slice(&px);
+            c.saturate(amount);
+            [c.data[0], c.data[1], c.data[2]]
+        };
+        // A red the blur has faded comes back deepened: its grey, which is
+        // what a blur would have left of it, stays where it is, and the
+        // distance from that grey grows.
+        assert_eq!(one([200, 100, 100, 255], 1.0), [200, 100, 100], "1.0 leaves it as it was");
+        assert_eq!(one([200, 100, 100, 255], 0.0), [130, 130, 130], "0.0 is the grey a blur leaves");
+        assert_eq!(one([200, 100, 100, 255], 1.5), [235, 85, 85], "1.5 deepens what the pane shows");
+        assert_eq!(one([243, 243, 243, 255], 1.5), [243, 243, 243], "a grey has no colour to deepen");
+    }
+
+    #[test]
+    fn the_light_a_pane_carries_is_read_by_the_eyes_weights() {
+        let of = |px: [u8; 4]| {
+            let mut c = Canvas::filled(1, 1, Rgba::rgb(0, 0, 0));
+            c.data[..4].copy_from_slice(&px);
+            c.luma()
+        };
+        assert!((of([255, 255, 255, 255]) - 255.0).abs() < 0.01, "white is all the light");
+        assert!(of([0, 0, 0, 255]) < 0.01, "black is none of it");
+        // Green carries most of it, then red, then blue.
+        assert!((of([0, 255, 0, 255]) - 182.4).abs() < 0.1);
+        assert!((of([255, 0, 0, 255]) - 54.2).abs() < 0.1);
+        assert!((of([0, 0, 255, 255]) - 18.4).abs() < 0.1);
     }
 }
 

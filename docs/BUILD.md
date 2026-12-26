@@ -6,7 +6,7 @@
 
 | 依赖 | 版本（验证过的） | 说明 |
 |---|---|---|
-| Rust | 1.99.1 `stable-x86_64-pc-windows-gnu` | 需要 `aarch64-linux-android` target |
+| Rust | 1.99.1 `stable-x86_64-pc-windows-gnu` | 需要 `aarch64-linux-android` target；上游要求 1.100，树内有 1.99 兼容改写，构建带 `RUSTUP_TOOLCHAIN=stable` |
 | Android NDK | r29 | 解压到 `tools/android-ndk-r29` |
 | cargo-ndk | 4.1.2 | `cargo install cargo-ndk` |
 | lz4 CLI | v1.10.0 win64 | 解压到 `tools/lz4`，打包器要用它做 legacy 帧封装 |
@@ -40,9 +40,9 @@ bash build.sh
 产物：
 
 ```
-upstream/target/out/SW-v0.2.0-nuwa-v0.2.4/
-├── SW-v0.2.0-nuwa-v0.2.4.img
-└── SW-v0.2.0-nuwa-v0.2.4.img.sha256
+upstream/target/out/SW-v0.6.1-nuwa-v0.4.0/
+├── SW-v0.6.1-nuwa-v0.4.0.img
+└── SW-v0.6.1-nuwa-v0.4.0.img.sha256
 ```
 
 镜像名里的版本来自仓库根的 `VERSION` 文件，镜像文件与它所在的文件夹同名，拷出去单独
@@ -82,16 +82,19 @@ cd upstream && cargo ndk -t arm64-v8a --platform 30 check -p skyward
 **跑测试。** 宿主机跑不了 `cargo test`（同上），做法是交叉编译测试二进制推到手机上跑：
 
 ```bash
-cargo ndk -t arm64-v8a --platform 30 test --no-run -p skyward-ui
-adb push upstream/target/aarch64-linux-android/debug/deps/skyward_ui-<hash> /tmp/ui-tests
-adb push upstream/resources/fonts/MiSansVF.ttf /tmp/fonts/MiSansVF.ttf
-adb push upstream/resources/fonts/KirkMono-Regular.ttf /tmp/fonts/KirkMono-Regular.ttf
-adb shell "chmod 755 /tmp/ui-tests; SKYWARD_FONT_DIR=/tmp/fonts /tmp/ui-tests --test-threads=1"
+RUSTUP_TOOLCHAIN=stable cargo ndk -t arm64-v8a --platform 30 test --no-run -p skyward-ui
+# cargo-ndk 4.x 产物在 target/aarch64-linux-android/debug/build/skyward-ui/<hash>/out/skyward_ui-<hash>
+adb push upstream/target/aarch64-linux-android/debug/build/skyward-ui/<hash>/out/skyward_ui-<hash> /data/local/tmp/skyward_ui_test
+adb push upstream/resources/fonts/MiSansVF.ttf upstream/resources/fonts/KirkMono-Regular.ttf /data/local/tmp/fonts/
+adb push upstream/crates/skyward-ui/src /data/local/tmp/ui/
+adb push upstream/crates/skyward-ui/locales /data/local/tmp/ui/
+adb shell "chmod 755 /data/local/tmp/skyward_ui_test; cd /data/local/tmp && SKYWARD_FONT_DIR=/data/local/tmp/fonts SKYWARD_CRATE_DIR=/data/local/tmp/ui ./skyward_ui_test"
 ```
 
-`SKYWARD_FONT_DIR` 让测试从设备上的目录取字体（`font::bundled()` 支持这个环境变量）。
-`lang::tests::the_typeface_draws_every_text_the_pages_write` 需要读取源码树，在手机上无法运行，
-属预期失败。
+`SKYWARD_FONT_DIR` 让测试从设备上的目录取字体（`font::bundled()` 支持这个环境变量）；
+`SKYWARD_CRATE_DIR` 让语言/字体覆盖测试读取推送上去的 `src/` 与 `locales/`（0.6.1 起测试
+会扫描源码与 15 份语言表）。
+
 
 ## 预览页面
 

@@ -1,5 +1,17 @@
 # 对上游源码的改动
 
+> **基线说明（2026-12-25）**：基线现已上移到上游 v0.6.1，移植版本 `0.4.0`。上游已把 UI 拆为
+> `app/` 分页模块并使用 `locales/*.toml` 多语言文案，本移植改为跟随该结构：锁屏与息屏显示在
+> `app/lock.rs`，按压/触感在 `app/input.rs`、`app/act.rs`，更新日志数据在 `changelog.rs`，
+> 设置页与关于页在 `pages.rs`，多语言文案在 `crates/skyward-ui/locales/*.toml`（新增 `[lock]`
+> 表与 `date.weekday`/`date.aod`、`page.change_log`、`search.keys.change_log`）。许可随上游
+> 改为 AGPL-3.0-or-later。另有为 Rust 1.99 构建环境做的兼容改写：`Result<!>` 改
+> `Result<std::convert::Infallible>`、`trim_prefix/trim_suffix` 改 `strip_*`、`Vec::from_fn`
+> 改 `(0..n).map(...).collect()`、`bool::toggle` 改赋值取反。
+> 宿主 `skyward-pack`（Windows）另把 `skyward-binder` 的 `libc`/`skyward-sys` 依赖移到
+> `cfg(target_os = "android")` 段，并给只用 Android 的 `methods()` 加同样的 cfg，避免
+> `skyward-omapi` 的宿主构建拉起 Unix 专用模块。下文 v0.2.0/v0.3.1 的记录保留作对照。
+
 > **基线说明（2026-11-20）**：本文档下文按 v0.2.0 基线描述各项改动。基线现已上移到
 > v0.3.1：上游把 UI 的 `app.rs` 拆成 `app/` 目录，本移植的 UI 功能经核对方法签名无变化，
 > 仍以单体 `app.rs` 保留；`canvas`/`widgets`/`pages`/`settings`/`fmt`/`font` 的改动逐一套用，

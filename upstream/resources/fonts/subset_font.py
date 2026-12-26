@@ -34,7 +34,7 @@ from fontTools.ttLib import TTFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.join(HERE, 'MiSansVF.ttf')
-FULL_IN_GIT = 'c11f10f:upstream/resources/fonts/MiSansVF.ttf'
+FULL_IN_GIT = 'upstream-v0.6.1:resources/fonts/MiSansVF.ttf'
 
 
 def literals(src):
@@ -52,14 +52,24 @@ def ui_chars():
                     'upstream/crates/skyward-system-init/src/**/*.rs'):
         for path in glob.glob(os.path.join(ROOT, pattern), recursive=True):
             with io.open(path, encoding='utf-8') as f:
-                for lit in literals(f.read()):
+                src = f.read()
+                for lit in literals(src):
                     chars |= set(lit)
+                # Doc comments are read as string literals by the UI's own
+                # font test, so the characters of source comments count too.
+                chars |= set(src)
     # Device config strings (e.g. the soc marketing name) reach the screen at
     # runtime, so collect their characters from the quoted TOML values too.
     for path in glob.glob(os.path.join(ROOT, 'upstream/devices/*.toml')):
         with io.open(path, encoding='utf-8') as f:
             for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', f.read()):
                 chars |= set(lit)
+    # Every word the pages say lives in the locale files; collect the quoted
+    # TOML strings of all of them too.
+    for path in glob.glob(os.path.join(ROOT, 'upstream/crates/skyward-ui/locales/*.toml')):
+        with io.open(path, encoding='utf-8') as f:
+            for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', f.read()):
+                chars |= set(lit.replace('\\n', '\n').replace('\\t', '\t').replace('\\"', '"').replace('\\\\', '\\'))
     chars -= {'\n', '\t', '\r'}
     for hi in range(0xA1, 0xF8):
         for lo in range(0xA1, 0xFF):

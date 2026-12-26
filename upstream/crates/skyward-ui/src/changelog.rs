@@ -3,7 +3,11 @@
 //! The same remarks live at length in the repository's CHANGELOG.md; this
 //! is the short, on-device version, newest first.
 
-use crate::lang::Text;
+use crate::lang::Lang;
+
+/// The notes are written in simplified and traditional Chinese and in
+/// English; the other languages read the English.
+pub type Text = [&'static str; 3];
 
 /// One version's notes: its heading and its body. A blank line in the body
 /// starts a new paragraph; a single newline is one line of the paragraph.
@@ -12,7 +16,39 @@ pub struct Entry {
     pub body: Text,
 }
 
+impl Entry {
+    /// The heading in `l`.
+    pub fn heading(&self, l: Lang) -> &'static str {
+        l.among(self.heading[0], self.heading[1], self.heading[2])
+    }
+
+    /// The body in `l`.
+    pub fn body(&self, l: Lang) -> &'static str {
+        l.among(self.body[0], self.body[1], self.body[2])
+    }
+}
+
 pub const ENTRIES: &[Entry] = &[
+    Entry {
+        heading: ["SW-v0.6.1-nuwa-v0.4.0 · 未发布", "SW-v0.6.1-nuwa-v0.4.0 · 未發佈", "SW-v0.6.1-nuwa-v0.4.0 · unreleased"],
+        body: [
+            "上游基线从 v0.3.1 升到 v0.6.1，移植版本号 0.4.0。\n\n\
+· 并入上游 0.6.1 的全部改动：15 种语言界面、时区 62 区、文件管理多选、文本编辑撤销/查找、备份命名与备注、整 super 与逻辑分区刷写、断网续传、SNTP 对时、USB adb 开关、日志导出等。\n\
+· 采用上游新界面结构：app/ 分页模块 + locales/*.toml 多语言文案，取代原单体 app.rs 与三语硬编码。\n\
+· 许可随上游改为 AGPL-3.0-or-later；许可页与 README 补上本移植的修改说明。\n\
+· 本移植的既有定制逐项重新落位：锁屏与息屏显示、60fps 实时磨砂、双击大写锁定、首页侧边返回、按压 60ms 与震动（解密键、滑动确认成功、锁屏键）、更新日志页、署名、自有更新仓库、Windows 可移植补丁、字体子集（从 0.6.1 全量字体重做）。",
+            "上游基線從 v0.3.1 升到 v0.6.1，移植版本號 0.4.0。\n\n\
+· 併入上游 0.6.1 的全部改動：15 種語言介面、時區 62 區、檔案管理多選、文字編輯復原/尋找、備份命名與備註、整 super 與邏輯分割區寫入、斷網續傳、SNTP 對時、USB adb 開關、日誌匯出等。\n\
+· 採用上游新介面結構：app/ 分頁模組 + locales/*.toml 多語言文案，取代原單體 app.rs 與三語硬編碼。\n\
+· 授權隨上游改為 AGPL-3.0-or-later；授權頁與 README 補上本移植的修改說明。\n\
+· 本移植的既有定製逐項重新落位：鎖屏與息屏顯示、60fps 即時磨砂、雙擊大寫鎖定、首頁側邊返回、按壓 60ms 與震動（解密鍵、滑動確認成功、鎖屏鍵）、更新日誌頁、署名、自有更新倉庫、Windows 可移植補丁、字型子集（從 0.6.1 全量字型重做）。",
+            "Baseline moved from v0.3.1 up to v0.6.1; the port is now 0.4.0.\n\n\
+· All of upstream 0.6.1 is in: a 15-language UI, 62 time zones, multi-select in the file manager, undo and find/replace in the editor, named backups with notes, whole-super and logical-partition flashing, resumed downloads, SNTP time, the USB adb switch, log export and more.\n\
+· Follows upstream's new UI layout: app/ page modules and locales/*.toml texts, replacing the single app.rs and the hand-written trilingual strings.\n\
+· Licence follows upstream to AGPL-3.0-or-later; the licence page and README state this port's modifications.\n\
+· Every existing port customisation was re-applied: lock screen and always-on clock, live 60 fps frosting, double-tap caps lock, home-edge back gesture, 60 ms press delay and haptics (decrypt keys, successful swipe confirms, lock keypad), changelog page, credits, the port's own update repository, Windows build fixes and the font subset (rebuilt from the full 0.6.1 font).",
+        ],
+    },
     Entry {
         heading: ["SW-v0.3.1-nuwa-v0.3.2 · 2026-11-22", "SW-v0.3.1-nuwa-v0.3.2 · 2026-11-22", "SW-v0.3.1-nuwa-v0.3.2 · 2026-11-22"],
         body: [

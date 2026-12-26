@@ -1,14 +1,23 @@
 # 新机型适配交接
 
 > **给新会话的 AI**：这份文档是接着本项目适配另一台机型的起点。按 §0 → §8 顺序做，
-> 不要跳过 §0。文中所有路径都相对仓库根 `C:\Users\LZX\WorkBuddy\Skyward`。
+> 不要跳过 §0。文中所有路径都相对仓库根 `E://WorkBuddy//Skyward-nuwa`（nuwa worktree；
+> 主工作树 `E://WorkBuddy//Skyward` 当前停在 `cepheus` 分支，不要混用）。
 > 动手前先读 `.workbuddy/memory/MEMORY.md` 与最近一天的 `.workbuddy/memory/YYYY-MM-DD.md`，
 > 那里记着本项目历轮的真实踩坑，比任何文档都新。
 
-**交接时的状态（2026-11-11）**
+**交接时的状态（2026-12-26）**
 
 | 项 | 值 |
 |---|---|
+| 当前机型 | 小米 13 Pro，codename `nuwa`，SM8550，Android 16 / `OS3.0.312.0.WMBCNXM` |
+| 上游基线 / 许可 | Skyward **v0.6.1**（UI 为 `app/` 模块 + 15 语言 `locales/*.toml`）；**AGPL-3.0-or-later** |
+| 当前版本 | `SW-v0.6.1-nuwa-v0.4.0`（分支 `sync/upstream-0.6.1`，未提交/未发布；在线更新 `release = "0.4.0"`） |
+| 已发布版本 | `SW-v0.3.1-nuwa-v0.3.2`（`master` / `b6442c3` / tag `v0.3.2`，在线更新包与卡刷包已发） |
+| 测试基线 | 交叉编译推真机跑：**516 通过 / 0 失败**（`SKYWARD_FONT_DIR` + `SKYWARD_CRATE_DIR`，见 §6） |
+| 回退点 | `master` 的 v0.3.2（`b6442c3`）；更早的 0.2.x 标签仍在 |
+
+---|---|
 | 当前机型 | 小米 13 Pro，codename `nuwa`，SM8550，Android 16 / `OS3.0.312.0.WMBCNXM` |
 | 当前版本 | `SW-v0.2.0-nuwa-v0.2.4`，提交 `f8a39e5`，标签 `SW-v0.2.0-nuwa-v0.2.4` |
 | 已刷入镜像 sha256 | `59e568a02be1cd2881b9cbaad582d961392c76d044519eb0361604cfd35b24e4` |
@@ -83,10 +92,10 @@ build.sh
 | 文件 | 现在的内容 | 新机型怎么处理 |
 |---|---|---|
 | `build.sh` | `DEV="nuwa"`（第 21 行）+ 开头注释 | 改成新 codename；同仓多机型则要改成 `DEV="${DEV:-nuwa}"` 或读参数 |
-| `devices/nuwa.toml` | 228 行配置 | **新建** `devices/<codename>.toml`，旧的留着当回退与参照 |
+| `devices/nuwa.toml` | 与 `upstream/devices/nuwa.toml` 字节相同 | **新建** `devices/<codename>.toml`，旧的留着当回退与参照 |
 | `upstream/devices/nuwa.toml` | 与上面字节相同 | 独立分支方案下不要动；同仓方案下也要为新机型建一份 |
-| `VERSION` | `SW-v0.2.0-nuwa-v0.2.4` | 新机型建议从 `SW-v0.2.0-<codename>-v0.1.0` 起算（上游基线升级时项目也会重新计数，见 CHANGELOG）；**具体命名先跟用户确认** |
-| `upstream/crates/skyward-info/src/lib.rs` | `PORT = "0.2.4"`、`VERSION = concat!("SW-v", …, "-nuwa-v0.2.4")` 及其注释 | 改 codename 与序号；同仓多机型建议把 codename 用 `env!` / build.rs 注入，别再写死 |
+| `VERSION` | `SW-v0.6.1-nuwa-v0.4.0` | 新机型建议从 `SW-v0.6.1-<codename>-v0.1.0` 起算（上游基线升级时项目也会重新计数，见 CHANGELOG）；**具体命名先跟用户确认** |
+| `upstream/crates/skyward-info/src/lib.rs` | `UPSTREAM` 取 `CARGO_PKG_VERSION`、`PORT = "0.4.0"`、`VERSION = concat!("SW-v", …, "-nuwa-v0.4.0")` 及其注释 | 改 codename 与序号；同仓多机型建议把 codename 用 `env!` / build.rs 注入，别再写死 |
 | `README.md` | 标题、当前版本表、功能表、版本列表、哈希示例、fastboot 示例 | 全文替换；版本命名规则段也要改 |
 | `CHANGELOG.md` | 整本都是 nuwa 的历史 | **保留历史不动**，顶部新增新机型条目；别像曾经那样把旧版本段落重写成未发布的内容 |
 | `docs/BUILD.md`、`docs/FLASH.md` | 示例镜像名、stock 备份名、`--config` 路径 | 全文替换 |
@@ -211,10 +220,14 @@ recovery = "04431f15…"                                # 该包内 recovery 分
 ### 5.1 构建
 
 ```bash
-bash build.sh             # 全量：二进制 + 底座 + 打包
-bash build.sh binaries    # 只编二进制
-bash build.sh pack        # 只重打包（改 TOML 时用这个，几十秒）
+RUSTUP_TOOLCHAIN=stable bash build.sh             # 全量：二进制 + 底座 + 打包
+RUSTUP_TOOLCHAIN=stable bash build.sh binaries    # 只编二进制
+RUSTUP_TOOLCHAIN=stable bash build.sh pack        # 只重打包（改 TOML 时用这个，几十秒）
 ```
+
+> 上游 `rust-toolchain.toml` 写的是 1.100，但本机装不上 1.100，树里对 1.100 才稳定的几个
+> API 做了 1.99 兼容改写（见 `docs/PATCHES.md` 顶部）；因此构建和测试都要带
+> `RUSTUP_TOOLCHAIN=stable`（1.99.1）。
 
 环境依赖与 Windows 坑全在 `docs/BUILD.md`。要点：
 
@@ -232,7 +245,7 @@ bash build.sh pack        # 只重打包（改 TOML 时用这个，几十秒）
 sha256sum -t upstream/target/out/<VERSION>/<VERSION>.img
 ./upstream/target/release/skyward-pack cat <IMG> system/bin/recovery | sha256sum -t
 sha256sum -t upstream/target/aarch64-linux-android/release/skyward   # 两者必须相同
-strings upstream/target/aarch64-linux-android/release/skyward | grep -m1 "SW-v0.2.0-"
+strings upstream/target/aarch64-linux-android/release/skyward | grep -m1 "SW-v0.6.1-"
 ```
 
 ### 5.2 刷入
@@ -274,7 +287,7 @@ adb shell "sha256sum /system/bin/recovery"     # 应等于本地 skyward 二进�
 | AOD / 背光 | 15 s 后亮度降到约 2%，轻触唤醒 | 背光节点由代码枚举 `/sys/class/backlight`、优先 `panel0-backlight`；节点名不同要改 `skyward/src/ui.rs:95` |
 | 震动 | 键盘/长按有反馈 | `[haptics]`；节点不在 `qcom-haptics` 就要换 |
 | 锁屏状态机 | 开机先落锁屏、电源键上锁且保持亮屏、超时才进 AOD | 这是本项目自己加的功能，**上游没有**；独立分支方案要确认带过去了 |
-| 全量 UI 测试 | 交叉编译测试二进制推真机跑，基线 357 通过 / 1 环境失败 | 见 §6 |
+| 全量 UI 测试 | 交叉编译测试二进制推真机跑，基线 **516 通过 / 0 失败** | 见 §6 |
 
 调试命令：
 
@@ -301,16 +314,29 @@ adb shell "SKYWARD_FONT=/tmp/fonts/MiSansVF.ttf /tmp/skyward-preview /tmp/pages 
 ## 6. 测试与踩坑（血泪，别重踩）
 
 ```bash
-cd upstream
-export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
-export ANDROID_NDK_HOME="$(cygpath -m /c/Users/LZX/WorkBuddy/Skyward/tools/android-ndk-r29)"
-cargo ndk -t arm64-v8a --platform 30 test --release -p skyward-ui --no-run
-cd ..
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' RUSTUP_TOOLCHAIN=stable
+export ANDROID_NDK_HOME="$(cygpath -m "$PWD/tools/android-ndk-r29")"
+cd upstream && cargo ndk -t arm64-v8a --platform 30 test --no-run -p skyward-ui && cd ..
 A=./tools/platform-tools/adb.exe
-B=$(ls -t upstream/target/aarch64-linux-android/release/deps/skyward_ui-* | grep -v '\.d$' | head -1)
-$A push "$B" /tmp/skyward-ui-test && $A shell chmod 755 /tmp/skyward-ui-test
-$A shell "SKYWARD_FONT_DIR=/tmp/fonts /tmp/skyward-ui-test 2>&1 | tail -20"
+# cargo-ndk 4.x 把测试二进制放在 build/<crate>/<hash>/out/，不在 deps/
+B=$(ls -t upstream/target/aarch64-linux-android/debug/build/skyward-ui/*/out/skyward_ui-* | grep -v '\.d$' | head -1)
+$A push "$B" /data/local/tmp/skyward_ui_test
+$A shell chmod 755 /data/local/tmp/skyward_ui_test
+$A shell 'mkdir -p /data/local/tmp/fonts /data/local/tmp/ui'
+$A push upstream/resources/fonts/MiSansVF.ttf /data/local/tmp/fonts/
+$A push upstream/resources/fonts/KirkMono-Regular.ttf /data/local/tmp/fonts/
+$A push upstream/crates/skyward-ui/src /data/local/tmp/ui/
+$A push upstream/crates/skyward-ui/locales /data/local/tmp/ui/
+$A shell 'cd /data/local/tmp && SKYWARD_FONT_DIR=/data/local/tmp/fonts SKYWARD_CRATE_DIR=/data/local/tmp/ui ./skyward_ui_test 2>&1 | tail -20'
 ```
+
+- `SKYWARD_FONT_DIR` 让 `font::bundled()` 从设备目录取字体；`SKYWARD_CRATE_DIR` 让
+  `lang.rs`/`widgets.rs` 的字体覆盖测试从设备读 `src/` 与 `locales/`（0.6.1 起测试会
+  扫描源码与 15 份语言表，缺目录会 panic 而非记为已知失败）。
+- 推二进制覆盖同名文件后要重新 `chmod 755`，否则报 Permission denied。
+- 其他 crate（`skyward-config`/`crypto`/`info`/`net`）的测试也能这样推真机跑，均全过；
+  `skyward-block`/`bootimg`/`install` 里的 `on_the_phone_*` 用例需要 root/loop/块设备，
+  shell 用户下失败属环境限制（`install` 的 `keep` 用例全过）。
 
 - 全树行尾必须是 **LF**（`.gitattributes` 里 `* text=auto eol=lf`）。Windows 上写完
   `.rs`/`.md`/`.sh` 后用 `git ls-files --eol | grep w/crlf` 查一遍。
@@ -318,9 +344,9 @@ $A shell "SKYWARD_FONT_DIR=/tmp/fonts /tmp/skyward-ui-test 2>&1 | tail -20"
   `ls -l --time-style=full-iso <测试二进制>` 的 mtime。
 - 新建 `adb shell` 会重新枚举 USB，被 UI 当成插线事件；观察 AOD 必须在**单条连接**里
   `sleep` 之后再读，不要反复开 shell。
-- `lang::tests::the_typeface_draws_every_text_the_pages_write` 会
-  `read_dir(CARGO_MANIFEST_DIR/src)`，设备上没源码树 → `NotFound`，harness 记为
-  **failed**（历史文档里委婉写成「1 无法运行」）。这是长期环境限制，不是回归。
+- 字体子集：`python3 upstream/resources/fonts/subset_font.py` 从 git 里的
+  `upstream-v0.6.1:resources/fonts/MiSansVF.ttf` 全量字体重做，会扫描 `.rs` 字面量、
+  **源码注释字符**、`devices/*.toml` 与 `locales/*.toml`；只从全量字体做，不要子集套子集。
 - `dev` 与 `release` 产物别混用；`build.sh` 用 release。
 - 标签即回退点：每发一版新建标签，**旧标签一律不动**。
 

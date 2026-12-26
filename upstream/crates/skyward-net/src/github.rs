@@ -248,10 +248,7 @@ mod tests {
 
     #[test]
     fn a_port_asks_its_own_repository_never_the_upstream_one() {
-        assert_eq!(
-            latest("linzixi/skyward-nuwa"),
-            "https://api.github.com/repos/linzixi/skyward-nuwa/releases/latest"
-        );
+        assert_eq!(latest("linzixi/skyward-nuwa"), "https://api.github.com/repos/linzixi/skyward-nuwa/releases/latest");
         assert!(!latest("linzixi/skyward-nuwa").contains("kirklin"), "a port does not fall back to upstream releases");
     }
 
