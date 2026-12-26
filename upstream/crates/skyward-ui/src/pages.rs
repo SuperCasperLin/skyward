@@ -3779,11 +3779,11 @@ You should have received a copy of the GNU Affero General Public License along w
 /// three languages the port writes in; every other language reads the
 /// English. The upstream notice below stays as upstream wrote it.
 const PORT_NOTE: [&str; 3] = [
-    "本移植基于 Skyward 0.6.1，为小米 13 Pro（nuwa）修改，版本号 SW-v0.6.1-nuwa-v0.4.0。修改部分 Copyright (C) 2026 Casper Lin。\n\n\
+    "本移植基于 Skyward 0.6.1，为小米 13 Pro（nuwa）修改，版本号 SW-v0.6.1-nuwa-v0.4.1。修改部分 Copyright (C) 2026 Casper Lin。\n\n\
 改动：以 AGPL-3.0-or-later 重新发布本移植；补充 nuwa 所需的 TEE 服务链，使 /data 可以解密；新增息屏显示与实时磨砂锁屏；屏幕键盘支持双击锁定大写；新增解锁密码与震动反馈；在线更新指向本项目自己的发行仓库。各版详细改动见「关于本机」中的「更新日志」。",
-    "本移植基於 Skyward 0.6.1，為小米 13 Pro（nuwa）修改，版本號 SW-v0.6.1-nuwa-v0.4.0。修改部分 Copyright (C) 2026 Casper Lin。\n\n\
+    "本移植基於 Skyward 0.6.1，為小米 13 Pro（nuwa）修改，版本號 SW-v0.6.1-nuwa-v0.4.1。修改部分 Copyright (C) 2026 Casper Lin。\n\n\
 改動：以 AGPL-3.0-or-later 重新發佈本移植；補充 nuwa 所需的 TEE 服務鏈，使 /data 可以解密；新增息屏顯示與即時磨砂鎖屏；螢幕鍵盤支援雙擊鎖定大寫；新增解鎖密碼與震動回饋；線上更新指向本專案自己的發行倉庫。各版詳細改動見「關於手機」中的「更新日誌」。",
-    "This port is a modified version of Skyward 0.6.1 for the Xiaomi 13 Pro (nuwa), version SW-v0.6.1-nuwa-v0.4.0, and is released under AGPL-3.0-or-later. Modifications Copyright (C) 2026 Casper Lin.\n\n\
+    "This port is a modified version of Skyward 0.6.1 for the Xiaomi 13 Pro (nuwa), version SW-v0.6.1-nuwa-v0.4.1, and is released under AGPL-3.0-or-later. Modifications Copyright (C) 2026 Casper Lin.\n\n\
 The changes: the TEE service chain nuwa needs for /data to decrypt, an always-on clock and live frosted lock screen, caps lock on the on-screen keyboard, an unlock code with haptic feedback, and online updates pointed at this port's own release repository. The full record for each version is under Changelog in About phone.",
 ];
 

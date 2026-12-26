@@ -10,12 +10,12 @@
 
 | 项 | 值 |
 |---|---|
-| 当前机型 | 小米 13 Pro，codename `nuwa`，SM8550，Android 16 / `OS3.0.312.0.WMBCNXM` |
+| 当前机型 | 小米 13 Pro，codename `nuwa`，SM8550，Android 17 / `OS4.0.2.0.XMBCNXM` |
 | 上游基线 / 许可 | Skyward **v0.6.1**（UI 为 `app/` 模块 + 15 语言 `locales/*.toml`）；**AGPL-3.0-or-later** |
-| 当前版本 | `SW-v0.6.1-nuwa-v0.4.0`（分支 `sync/upstream-0.6.1`，未提交/未发布；在线更新 `release = "0.4.0"`） |
-| 已发布版本 | `SW-v0.3.1-nuwa-v0.3.2`（`master` / `b6442c3` / tag `v0.3.2`，在线更新包与卡刷包已发） |
+| 当前版本 | `SW-v0.6.1-nuwa-v0.4.1`（`master`，tag `v0.4.1`，在线更新 `release = "0.4.1"`）；原厂底座 `OS4.0.2.0.XMBCNXM` |
+| 已发布版本 | `SW-v0.6.1-nuwa-v0.4.1`（在线更新包与卡刷包已发）；前一版 `v0.4.0` 为 OS3.0.312.0 底座 |
 | 测试基线 | 交叉编译推真机跑：**516 通过 / 0 失败**（`SKYWARD_FONT_DIR` + `SKYWARD_CRATE_DIR`，见 §6） |
-| 回退点 | `master` 的 v0.3.2（`b6442c3`）；更早的 0.2.x 标签仍在 |
+| 回退点 | tag `v0.4.0`（OS3.0.312.0 底座）；更早的 `v0.3.2` 与 0.2.x 标签仍在 |
 
 ---|---|
 | 当前机型 | 小米 13 Pro，codename `nuwa`，SM8550，Android 16 / `OS3.0.312.0.WMBCNXM` |
@@ -94,8 +94,8 @@ build.sh
 | `build.sh` | `DEV="nuwa"`（第 21 行）+ 开头注释 | 改成新 codename；同仓多机型则要改成 `DEV="${DEV:-nuwa}"` 或读参数 |
 | `devices/nuwa.toml` | 与 `upstream/devices/nuwa.toml` 字节相同 | **新建** `devices/<codename>.toml`，旧的留着当回退与参照 |
 | `upstream/devices/nuwa.toml` | 与上面字节相同 | 独立分支方案下不要动；同仓方案下也要为新机型建一份 |
-| `VERSION` | `SW-v0.6.1-nuwa-v0.4.0` | 新机型建议从 `SW-v0.6.1-<codename>-v0.1.0` 起算（上游基线升级时项目也会重新计数，见 CHANGELOG）；**具体命名先跟用户确认** |
-| `upstream/crates/skyward-info/src/lib.rs` | `UPSTREAM` 取 `CARGO_PKG_VERSION`、`PORT = "0.4.0"`、`VERSION = concat!("SW-v", …, "-nuwa-v0.4.0")` 及其注释 | 改 codename 与序号；同仓多机型建议把 codename 用 `env!` / build.rs 注入，别再写死 |
+| `VERSION` | `SW-v0.6.1-nuwa-v0.4.1` | 新机型建议从 `SW-v0.6.1-<codename>-v0.1.0` 起算（上游基线升级时项目也会重新计数，见 CHANGELOG）；**具体命名先跟用户确认** |
+| `upstream/crates/skyward-info/src/lib.rs` | `UPSTREAM` 取 `CARGO_PKG_VERSION`、`PORT = "0.4.1"`、`VERSION = concat!("SW-v", …, "-nuwa-v0.4.1")` 及其注释 | 改 codename 与序号；同仓多机型建议把 codename 用 `env!` / build.rs 注入，别再写死 |
 | `README.md` | 标题、当前版本表、功能表、版本列表、哈希示例、fastboot 示例 | 全文替换；版本命名规则段也要改 |
 | `CHANGELOG.md` | 整本都是 nuwa 的历史 | **保留历史不动**，顶部新增新机型条目；别像曾经那样把旧版本段落重写成未发布的内容 |
 | `docs/BUILD.md`、`docs/FLASH.md` | 示例镜像名、stock 备份名、`--config` 路径 | 全文替换 |
@@ -189,7 +189,7 @@ ls upstream/devices/          # 21 个机型
 
 ```toml
 [stock]
-version  = "OS3.0.312.0.WMBCNXM"                      # 与手机上一致的系统版本
+version  = "OS4.0.2.0.XMBCNXM"                       # 与手机上一致的系统版本
 package  = "https://…/nuwa-ota_full-…zip"             # 官方 **full** OTA zip，不是增量包
 recovery = "04431f15…"                                # 该包内 recovery 分区的 sha256
 ```

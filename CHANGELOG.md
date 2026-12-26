@@ -3,6 +3,47 @@
 本项目的版本号为 `SW-v<上游基线>-nuwa-v<本移植版本>`。格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [SW-v0.6.1-nuwa-v0.4.1] — 2026-12-26
+
+上游基线仍为 v0.6.1，移植版本号递增到 `0.4.1`，在线更新发行号与 GitHub 标签同为 `v0.4.1`。
+本版不改功能，只把原厂 recovery 底座换成与真机系统同版的 **OS4.0.2.0.XMBCNXM**，并修正版本标注。
+
+### 变更
+
+- 原厂底座由 OS3.0.312.0.WMBCNXM 换成 **OS4.0.2.0.XMBCNXM**（官方 full OTA
+  `nuwa-ota_full-OS4.0.2.0.XMBCNXM-user-17.0-181df98945.zip` 的 `recovery` 分区，sha256
+  `f60cdd177b1b3092edbfa4d2c1e212b0ba3ba884326df76e8b9fd4223605b8fd`）；`devices/nuwa.toml` 与
+  `upstream/devices/nuwa.toml` 的 `[stock]` 同步更新。
+- 版本标注对齐：`VERSION`、`skyward-info::PORT`、`[update].release`、许可页版本串、应用内更新日志
+  与 README/docs 全部到 `0.4.1`；卡刷包/在线更新包命名中的底座改为 `OS4.0.2.0.XMBCNXM`。
+- 应用内新增 0.4.1 更新日志条目（简/繁/英三语），字体子集随新字符重建。
+- 功能与 0.4.0 相同，未改动任何功能代码（仅 `changelog.rs` 与版本常量/设备配置）。
+
+### 底座对比与说明
+
+两份原厂 recovery 的 ramdisk cpio 清单完全相同（890 项），875 个文件字节一致；15 个文件有变化——
+原厂 `system/bin/recovery` 与两个 `librecovery_ui*.so`（打包时会替换为 Skyward 二进制，且 Skyward
+只依赖 `libdl/libm/libc`，不链接它们）、`sepolicy` 与三份 contexts（纯增量，新增 `uniperf` 等）、
+`prop.default`（构建元数据与新增 vendor 属性；打包时重写）、6 个音频 DLKM（仅 `scmversion` 构建哈希）。
+`recovery.img` 为纯 ramdisk（`kernel_size=0`），新旧 vbmeta rollback index 均为 1。底座换代不改变
+Skyward 功能与操作方式。
+
+### 验证与发布
+
+- 重新编译 `skyward`（二进制 sha256 `2051314204cd0b6a4a9587fad80cebe46f220a51f5449361fabb35fa3571be16`）
+  并重打镜像：`SW-v0.6.1-nuwa-v0.4.1.img`（sha256 `75e35f10d3a1dca817011bc70bbcf539a81dad431730a532d565dc7794bf4a31`，
+  ramdisk 37,044,161 B / 902 项）；镜像内二进制、字体（`83d7572dbbe103b150e17b0739780d8474ad0b6ff9f3b72dc2fdf354908e2e6a`）
+  与 `skyward/device.toml` 核对一致。
+- 真机（当前槽 `_a`，系统 `OS4.0.2.0.XMBCNXM` / Android 17 / SDK 37）`fastboot flash recovery_a/recovery_b`
+  双槽刷入，进系统正常；`adb reboot recovery` 进入正常：`recovery.log` 首行
+  `nuwa SW-v0.6.1-nuwa-v0.4.1 recovery up`，59 行无 error/fail/panic/denied；Wi-Fi 与 NTP 正常；
+  `/system/bin/recovery` 与 `/skyward/MiSansVF.ttf` 哈希与镜像内一致；`/sepolicy` 1,232,384 B
+  （4.0 底座，含 `uniperf` 上下文）；旧设置保留。
+- 发布：tag `v0.4.1`；GitHub Release 附件：卡刷包 `SW-v0.6.1-nuwa-v0.4.1-flashable.zip`
+  （sha256 `653209de355cd53a8582b51d463031efce935a7e6f333c8259d66f6ee5f69a75`）、
+  在线更新包 `skyward-v0.4.1-nuwa-OS4.0.2.0.XMBCNXM.zip`
+  （sha256 `7ed426cc41c8907548f2d635212110587b3da24c14db2688721c089093e0aa85`）与 `SHA256SUMS`。
+
 ## [SW-v0.6.1-nuwa-v0.4.0] — 2026-12-26
 
 上游基线从 v0.3.1 升到 v0.6.1，移植版本号 `0.4.0`；在线更新发行号同为 `0.4.0`。

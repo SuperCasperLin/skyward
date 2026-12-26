@@ -65,8 +65,9 @@ fastboot reboot recovery
 
 ## 常见问题
 
-**刷完卡在开机 logo？** 说明底座和本机固件版本不匹配。本项目使用的底座来自
-`OS3.0.312.0.WMBCNXM`，不同版本的 `recovery.img` 结构（尤其 ramdisk 压缩方式）可能不同。
+**刷完卡在开机 logo？** 说明底座和本机固件版本不匹配。v0.4.1 使用的底座来自
+`OS4.0.2.0.XMBCNXM`（见 `devices/nuwa.toml` 的 `[stock]`），不同版本的 `recovery.img` 结构
+（尤其 ramdisk 压缩方式）可能不同；若手机仍停在 OS3.0.312.0，请用 v0.4.0 或对应的底座版本。
 
 **能进界面但 `/data` 挂不上？** 检查 `devices/nuwa.toml` 里的 5 个 TEE 服务是否都在
 （`qseecomd`、`keymint-service-qti`、`hwservicemanager`、`gatekeeper@1.0-service-qti`、

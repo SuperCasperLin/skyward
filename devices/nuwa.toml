@@ -194,19 +194,19 @@ server = "https://update.miui.com/updates/miotaV3.php"
 # （那些镜像不是我们这个移植，刷进去会丢掉全部定制）。部署到 GitHub 后填这里，
 # 只需重新打包镜像，不必改代码。
 repo = "SuperCasperLin/skyward"
-# 发行序号，与移植版本号的尾段保持一致：About 页显示 SW-v0.6.1-nuwa-v0.4.0，
-# 在线更新的标签就是 v0.4.0，界面上看到的始终是同一个号。发新版时两处一起递增
-# （移植版本号 v0.4.1 → 这里 0.4.1）。标签一旦发布不要改动或重建，否则已刷入的
+# 发行序号，与移植版本号的尾段保持一致：About 页显示 SW-v0.6.1-nuwa-v0.4.1，
+# 在线更新的标签就是 v0.4.1，界面上看到的始终是同一个号。发新版时两处一起递增
+# （移植版本号 v0.4.2 → 这里 0.4.2）。标签一旦发布不要改动或重建，否则已刷入的
 # 设备会比较出错乱。
-release = "0.4.0"
+release = "0.4.1"
 
 # The stock build the recovery is made on: the Chinese system's
-# OS3.0.312.0, whose full update package on the phone maker's own download
+# OS4.0.2.0, whose full update package on the phone maker's own download
 # server holds the recovery partition the recovery is built on top of.
 [stock]
-version = "OS3.0.312.0.WMBCNXM"
-package = "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS3.0.312.0.WMBCNXM/nuwa-ota_full-OS3.0.312.0.WMBCNXM-user-16.0-a884231e4f.zip"
-recovery = "04431f150316d32fc5fd38ac8caf7e48ee271fa47cd23a28ad7e067e5fcde273"
+version = "OS4.0.2.0.XMBCNXM"
+package = "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.2.0.XMBCNXM/nuwa-ota_full-OS4.0.2.0.XMBCNXM-user-17.0-181df98945.zip"
+recovery = "f60cdd177b1b3092edbfa4d2c1e212b0ba3ba884326df76e8b9fd4223605b8fd"
 
 # qcom-hv-haptics, as on the 13 Ultra, whose driver plays the click it
 # keeps as waveform 0 and says the motor's resonant frequency in

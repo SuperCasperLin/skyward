@@ -30,6 +30,23 @@ impl Entry {
 
 pub const ENTRIES: &[Entry] = &[
     Entry {
+        heading: ["SW-v0.6.1-nuwa-v0.4.1 · 2026-12-26", "SW-v0.6.1-nuwa-v0.4.1 · 2026-12-26", "SW-v0.6.1-nuwa-v0.4.1 · 2026-12-26"],
+        body: [
+            "底座换成 OS4.0.2.0.XMBCNXM 的原厂 recovery，与真机系统同版；移植版本 0.4.1。\n\n\
+· 原厂底座从 OS3.0.312.0 更新到 OS4.0.2.0：ramdisk 文件清单不变，init、adbd、fstab 与绝大多数库一致；差异只在原厂 recovery 程序与界面库（会被 Skyward 替换）、SELinux 与属性上下文（纯增量）、构建属性与 6 个音频模块版本串。\n\
+· 版本号、在线更新发行号、卡刷包与在线更新包命名统一到 0.4.1，底座标注与真机系统一致；功能与 0.4.0 相同。\n\
+· 真机（OS4.0.2.0 / Android 17）复测通过。",
+            "底座換成 OS4.0.2.0.XMBCNXM 的原廠 recovery，與真機系統同版；移植版本 0.4.1。\n\n\
+· 原廠底座從 OS3.0.312.0 更新到 OS4.0.2.0：ramdisk 檔案清單不變，init、adbd、fstab 與絕大多數庫一致；差異只在原廠 recovery 程式與介面庫（會被 Skyward 替換）、SELinux 與屬性上下文（純增量）、建置屬性與 6 個音訊模組版本串。\n\
+· 版本號、線上更新發行號、卡刷包與線上更新包命名統一為 0.4.1，底座標註與真機系統一致；功能與 0.4.0 相同。\n\
+· 真機（OS4.0.2.0 / Android 17）複測通過。",
+            "Stock base updated to OS4.0.2.0.XMBCNXM, matching the system the build is tested on; the port is now 0.4.1.\n\n\
+· The stock recovery base moved from OS3.0.312.0 to OS4.0.2.0: the ramdisk file list is unchanged, with init, adbd, fstab and nearly every library identical; differences are limited to the stock recovery binary and UI libraries (replaced by Skyward), incremental SELinux and property contexts, build properties and the version string of six audio modules.\n\
+· Version, update release and package names are unified at 0.4.1, with the stock version matching the system; features are the same as 0.4.0.\n\
+· Re-tested on the device running OS4.0.2.0 / Android 17.",
+        ],
+    },
+    Entry {
         heading: ["SW-v0.6.1-nuwa-v0.4.0 · 2026-12-26", "SW-v0.6.1-nuwa-v0.4.0 · 2026-12-26", "SW-v0.6.1-nuwa-v0.4.0 · 2026-12-26"],
         body: [
             "上游基线从 v0.3.1 升到 v0.6.1，移植版本号 0.4.0。\n\n\

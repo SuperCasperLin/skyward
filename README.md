@@ -21,8 +21,9 @@ recovery 变成**原生支持 data 解密**的 Skyward。
 
 | | |
 |---|---|
-| 当前版本 | `SW-v0.6.1-nuwa-v0.4.0`（上游基线 v0.6.1；v0.2.0 基线的各版见 [CHANGELOG](CHANGELOG.md)） |
-| 适用机型 | 小米 13 Pro（`nuwa`），已验证 OS3.0.312.0.WMBCNXM / Android 16 / SDK 36 |
+| 当前版本 | `SW-v0.6.1-nuwa-v0.4.1`（上游基线 v0.6.1；各版历史见 [CHANGELOG](CHANGELOG.md)） |
+| 适用机型 | 小米 13 Pro（`nuwa`），已验证 OS4.0.2.0.XMBCNXM / Android 17 / SDK 37 |
+| 原厂底座 | OS4.0.2.0.XMBCNXM 官方 full OTA 的 `recovery.img`（sha256 `f60cdd17…3605b8fd`） |
 | 系统要求 | 已解锁 Bootloader；A/B 分区；独立 `recovery` 分区 |
 | 移植 | Casper Lin |
 | 许可 | AGPL-3.0-or-later（与上游一致） |
@@ -54,7 +55,7 @@ recovery 镜像当底座**——保留原厂的 init、adbd、SELinux 策略和�
 | **锁屏状态机（v0.2.4）** | 首次进入 Recovery 也先上锁（设了密码就要输），不再直接进功能界面；按电源键是**上锁且保持亮屏**，停在锁屏页，由息屏超时自动进 AOD（或再按一次主动熄屏）。无触摸屏的设备会自动撤掉开机锁 | `crates/skyward-ui`、`crates/skyward` |
 | **首页侧边返回** | 每一页都认从屏幕边缘划入的返回手势，包括首页：首页没有下一页可回，箭头照样浮起、拉到阈值照样震一下、松手照样缩回，但页面静止不动；竖直拖动仍照常滚动 | `crates/skyward-ui` |
 | **大写锁定** | 双击 Shift 锁定大写（再双击解除），锁定态 Shift 键多一条横杠 | `crates/skyward-ui` |
-| **版本号** | About 页显示 `SW-v0.6.1-nuwa-v0.4.0`；更新检查查自有仓库 `SuperCasperLin/skyward` 的 release（发行号与移植版号尾段一致） | `crates/skyward-info`、`crates/skyward-net` |
+| **版本号** | About 页显示 `SW-v0.6.1-nuwa-v0.4.1`；更新检查查自有仓库 `SuperCasperLin/skyward` 的 release（发行号与移植版号尾段一致） | `crates/skyward-info`、`crates/skyward-net` |
 | **署名** | About 页在原作者之下加一行移植署名；许可页加「修改说明」（原作者版权行不改动） | `crates/skyward-ui` |
 | **Windows 构建** | 两处可移植性补丁，见 [docs/PATCHES.md](docs/PATCHES.md) | `crates/skyward-bootimg`、`crates/skyward-config` |
 
@@ -92,7 +93,7 @@ bash build.sh pack       # 只重新打包（复用已有二进制）
 单独拷出来也知道是哪一版。
 
 ```
-e21e429183aae6ddc1cda212d9e0dd234042d8d5091f75e59b8c8f851097549b  SW-v0.6.1-nuwa-v0.4.0.img
+75e35f10d3a1dca817011bc70bbcf539a81dad431730a532d565dc7794bf4a31  SW-v0.6.1-nuwa-v0.4.1.img
 ```
 
 ## 刷入与回退
@@ -101,8 +102,8 @@ e21e429183aae6ddc1cda212d9e0dd234042d8d5091f75e59b8c8f851097549b  SW-v0.6.1-nuwa
 
 ```bash
 adb reboot bootloader
-fastboot flash recovery_a SW-v0.6.1-nuwa-v0.4.0.img
-fastboot flash recovery_b SW-v0.6.1-nuwa-v0.4.0.img
+fastboot flash recovery_a SW-v0.6.1-nuwa-v0.4.1.img
+fastboot flash recovery_b SW-v0.6.1-nuwa-v0.4.1.img
 fastboot reboot
 ```
 
@@ -122,6 +123,7 @@ fastboot reboot
 - `SW-v0.3.1-nuwa-v0.3.1` —— 基线上移到上游 v0.3.1
 - `SW-v0.3.1-nuwa-v0.3.2` —— 震动统一、更新日志、按压 60 ms、字体 `®` 修复
 - `SW-v0.6.1-nuwa-v0.4.0` —— 基线上移到上游 v0.6.1：15 语言界面、新 UI 架构、AGPL；首页侧滑与软键盘震动
+- `SW-v0.6.1-nuwa-v0.4.1` —— 原厂底座从 OS3.0.312.0 换到 OS4.0.2.0（与真机系统同版），功能同 0.4.0
 
 上游发新版后重新定基，编号随之变成 `SW-v0.3.0-nuwa-v0.1.0` 这样的形式，一眼能看出
 基于哪个上游、自己改到第几轮。
@@ -155,7 +157,7 @@ About 页的署名也按同样的顺序排列：`© 2026 Kirk Lin` 在上，`© 
 ## English
 
 A third-party port of [kirklin/skyward](https://github.com/kirklin/skyward) for the
-Xiaomi 13 Pro (`nuwa`), version `SW-v0.6.1-nuwa-v0.4.0`.
+Xiaomi 13 Pro (`nuwa`), version `SW-v0.6.1-nuwa-v0.4.1`.
 
 Skyward reuses the stock recovery image as a substrate — keeping its init, adbd, SELinux
 policy and vendor `.so` files — and replaces only `system/bin/recovery` with a Rust program
@@ -167,10 +169,13 @@ Build with `bash build.sh`; the image lands in `upstream/target/out/<VERSION>/`.
 [docs/BUILD.md](docs/BUILD.md) and [docs/FLASH.md](docs/FLASH.md) (Chinese).
 Licensed AGPL-3.0-or-later, as upstream (v0.6.1 and later). Skyward © 2026 Kirk Lin; the nuwa port © 2026 Casper Lin.
 
-## 基线 v0.6.1（v0.4.0）
+## 基线 v0.6.1（v0.4.0 起，v0.4.1 换 OS4.0.2.0 底座）
 
 上游在 v0.3.1 之后走到 v0.6.1：界面改为 15 种语言（每语言一份 `locales/*.toml`，编译期生成
 文案代码）、`app/` 分页模块、时区 62 区、文件管理多选与文本编辑撤销/查找、备份命名与备注、
 整 super 与逻辑分区刷写、断网续传与 SNTP 对时、USB adb 开关与日志导出等；许可改为
 AGPL-3.0-or-later。本移植跟随上游的新结构重落既有定制（锁屏、AOD、磨砂、大写锁定、震动、
 更新日志、署名、自有更新仓库、字体子集），见 [docs/PATCHES.md](docs/PATCHES.md) 顶部说明。
+v0.4.1 把原厂底座从 OS3.0.312.0.XMBCNXM 换到 OS4.0.2.0.XMBCNXM：两份原厂 recovery 的
+ramdisk 文件清单一致（890 项），差异只在原厂 recovery 程序与界面库（打包时被替换）、SELinux
+与属性上下文（纯增量）、构建属性与 6 个音频模块的版本串；Skyward 的功能与操作方式不变。

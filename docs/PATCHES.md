@@ -1,5 +1,9 @@
 # 对上游源码的改动
 
+> **底座说明（2026-12-26）**：移植版本 `0.4.1` 未改动源码，只把 `devices/nuwa.toml` 与
+> `upstream/devices/nuwa.toml` 的 `[stock]` 从 OS3.0.312.0.XMBCNXM 换到 OS4.0.2.0.XMBCNXM
+> （官方 full OTA，`recovery = f60cdd17…3605b8fd`），版本常量与包名同步到 0.4.1。
+>
 > **基线说明（2026-12-25）**：基线现已上移到上游 v0.6.1，移植版本 `0.4.0`。上游已把 UI 拆为
 > `app/` 分页模块并使用 `locales/*.toml` 多语言文案，本移植改为跟随该结构：锁屏与息屏显示在
 > `app/lock.rs`，按压/触感在 `app/input.rs`、`app/act.rs`，更新日志数据在 `changelog.rs`，

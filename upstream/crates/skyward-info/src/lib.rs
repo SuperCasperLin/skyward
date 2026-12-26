@@ -18,12 +18,14 @@ pub const UPSTREAM: &str = env!("CARGO_PKG_VERSION");
 
 /// The port's own revision. `0.3.1` was the first port built on the 0.3.1
 /// baseline; `0.3.2` adds device-side refinements on that same baseline;
-/// `0.4.0` is the port moved onto the 0.6.1 baseline.
-pub const PORT: &str = "0.4.0";
+/// `0.4.0` is the port moved onto the 0.6.1 baseline; `0.4.1` moves its
+/// stock recovery base from OS3.0.312.0 to OS4.0.2.0, matching the system
+/// it is tested on.
+pub const PORT: &str = "0.4.1";
 
 /// Version of this build, shown on the About page: the upstream release it
 /// is ported from and the port's revision, as the images are named.
-pub const VERSION: &str = concat!("SW-v", env!("CARGO_PKG_VERSION"), "-nuwa-v0.4.0");
+pub const VERSION: &str = concat!("SW-v", env!("CARGO_PKG_VERSION"), "-nuwa-v0.4.1");
 
 const CPU: &str = "/sys/devices/system/cpu";
 const POWER_SUPPLY: &str = "/sys/class/power_supply";
